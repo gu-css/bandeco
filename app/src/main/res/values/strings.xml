@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">bandeco</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_subtitle">Cardápio, fila e saldo dos restaurantes da UNICAMP, num só lugar.</string>
+    <string name="onboarding_start">Começar</string>
+
+    <!-- Widgets -->
+    <string name="widget_cardapio">Bandeco</string>
+    <string name="widget_cardapio_desc">Refeição de hoje e saldo do cartão</string>
+</resources>

@@ -1,0 +1,12 @@
+name = "bandeco-api"
+main = "src/index.ts"
+compatibility_date = "2025-02-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bandeco-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[triggers]
+# UTC windows covering lunch (10:00-14:59 BRT) and dinner (17:00-20:59 BRT)
+crons = ["*/5 13-17,20-23 * * *"]

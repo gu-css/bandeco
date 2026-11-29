@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bandeja "bandeco." — convertida de bandeco-icone.svg sem redesenho:
+     mesma geometria (compartimentos e proporções) e mesma rotação de 168°.
+     A escala uniforme 0,15 leva a bandeja rotacionada para a zona segura do
+     ícone adaptativo; o fundo vermelho vem de @color/ic_launcher_background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="-202"
+        android:translateY="-202"
+        android:scaleX="0.15"
+        android:scaleY="0.15"
+        android:rotation="168"
+        android:pivotX="256"
+        android:pivotY="256">
+        <path
+            android:fillColor="#F6F3E9"
+            android:pathData="M122,122 L390,122 A42,42 0 0 1 432,164 L432,348 A42,42 0 0 1 390,390 L122,390 A42,42 0 0 1 80,348 L80,164 A42,42 0 0 1 122,122 Z" />
+        <path
+            android:fillColor="#E44732"
+            android:pathData="M122 150H153Q170 150 166 166L151 219Q148 232 136 237L126 241Q108 248 108 229V164Q108 150 122 150Z" />
+        <path
+            android:fillColor="#E44732"
+            android:pathData="M198 150H314Q327 150 330 164L347 222Q352 238 334 238H178Q160 238 165 222L182 164Q185 150 198 150Z" />
+        <path
+            android:fillColor="#E44732"
+            android:pathData="M359 150H390Q404 150 404 164V229Q404 248 386 241L376 237Q364 232 361 219L346 166Q342 150 359 150Z" />
+        <path
+            android:fillColor="#E44732"
+            android:pathData="M124 261L145 253Q160 247 165 264L187 343Q193 362 173 362H124Q108 362 108 346V281Q108 267 124 261Z" />
+        <path
+            android:fillColor="#E44732"
+            android:pathData="M192 256H320Q338 256 333 273L315 346Q311 362 295 362H217Q201 362 197 346L179 273Q174 256 192 256Z" />
+        <path
+            android:fillColor="#E44732"
+            android:pathData="M367 253L388 261Q404 267 404 281V346Q404 362 388 362H339Q319 362 325 343L347 264Q352 247 367 253Z" />
+    </group>
+</vector>

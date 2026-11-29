@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cloche com prato (RoomService) — mesmo path do Icons.Filled.RoomService
+     usado no hero do app; simples: maçaneta, domo e prato. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M2,17 h20 v2 L2,19 z M13.84,7.79 c0.1,-0.24 0.16,-0.51 0.16,-0.79 c0,-1.1 -0.9,-2 -2,-2 s-2,0.9 -2,2 c0,0.28 0.06,0.55 0.16,0.79 C6.25,8.6 3.27,11.93 3,16 h18 c-0.27,-4.07 -3.25,-7.4 -7.16,-8.21 z" />
+</vector>

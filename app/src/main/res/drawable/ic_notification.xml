@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bandeja "bandeco." em traço único (compartimentos vazados), convertida
+     de bandeco-icone.svg; a notificação usa só o canal alfa. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFF">
+    <group
+        android:translateX="-244"
+        android:translateY="-244"
+        android:scaleX="0.054"
+        android:scaleY="0.054"
+        android:rotation="168"
+        android:pivotX="256"
+        android:pivotY="256">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M122,122 L390,122 A42,42 0 0 1 432,164 L432,348 A42,42 0 0 1 390,390 L122,390 A42,42 0 0 1 80,348 L80,164 A42,42 0 0 1 122,122 Z M122 150H153Q170 150 166 166L151 219Q148 232 136 237L126 241Q108 248 108 229V164Q108 150 122 150Z M198 150H314Q327 150 330 164L347 222Q352 238 334 238H178Q160 238 165 222L182 164Q185 150 198 150Z M359 150H390Q404 150 404 164V229Q404 248 386 241L376 237Q364 232 361 219L346 166Q342 150 359 150Z M124 261L145 253Q160 247 165 264L187 343Q193 362 173 362H124Q108 362 108 346V281Q108 267 124 261Z M192 256H320Q338 256 333 273L315 346Q311 362 295 362H217Q201 362 197 346L179 273Q174 256 192 256Z M367 253L388 261Q404 267 404 281V346Q404 362 388 362H339Q319 362 325 343L347 264Q352 247 367 253Z" />
+    </group>
+</vector>

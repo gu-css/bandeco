@@ -1,0 +1,24 @@
+# Android
+*.iml
+.gradle/
+local.properties
+.idea/
+build/
+.kotlin/
+captures/
+*.hprof
+# binários e credenciais (vale p/ todas as pastas; docs/ de cada app tem regra própria)
+*.apk
+credenciais.env
+# Python/scripts
+__pycache__/
+# Backend / Wrangler
+backend/node_modules/
+backend/.wrangler/
+.dev.vars
+# Keystores
+*.jks
+*.keystore
+keystore.env
+# OS
+.DS_Store

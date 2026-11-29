@@ -1,0 +1,50 @@
+name: Unicamp API Smoke Test
+
+on:
+  schedule:
+    # 08:00 BRT (11:00 UTC) daily
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Unicamp public endpoints and contract shapes
+        run: |
+          python3 - <<'PY'
+          import json
+          import time
+          import urllib.parse
+          import urllib.request
+
+          def fetch_json(url, method="GET", body=None, timeout=20):
+              headers = {"User-Agent": "bandeco-smoke-test/1.0"}
+              req = urllib.request.Request(url, data=body, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=timeout) as resp:
+                  assert resp.status == 200, f"{url} returned {resp.status}"
+                  return json.loads(resp.read().decode("utf-8"))
+
+          cardapio = fetch_json("https://mobile.unicamp.br/prefeitura/cardapio.php", method="POST", body=b"")
+          assert isinstance(cardapio.get("CARDAPIO"), list) and len(cardapio["CARDAPIO"]) > 0, "CARDAPIO empty or missing"
+          first = cardapio["CARDAPIO"][0]
+          for key in ("DATA", "TIPO", "PRATO_PRINCIPAL", "OBS"):
+              assert key in first, f"Missing {key} in CARDAPIO item"
+
+          info = fetch_json("https://mobile.unicamp.br/prefeitura/info_cardapio.php")
+          assert "CARDAPIO_INFORMACAO" in info, "Missing CARDAPIO_INFORMACAO"
+
+          ts = int(time.time() * 1000)
+          for cam in ("cam_ru_a2", "cam_ru_b2", "cam_ra2", "cam_rs2"):
+              cam_url = f"https://webservices.prefeitura.unicamp.br/cameras/{cam}.json?data={ts}"
+              cam_data = fetch_json(cam_url)
+              for key in ("number_of_people", "last_update", "image_jpg_b64"):
+                  assert key in cam_data, f"Missing {key} in {cam}"
+
+          # Unauthenticated reachability probe (no credentials): expects JSON {"erro": ...}
+          probe_body = urllib.parse.urlencode({"rauser": "", "rapassword3": ""}).encode("utf-8")
+          saldo = fetch_json("https://sistcorp.unicamp.br/Mobile/ConsultaSaldo", method="POST", body=probe_body)
+          assert "erro" in saldo, "Unexpected ConsultaSaldo probe response"
+
+          print("All Unicamp API smoke checks passed.")
+          PY

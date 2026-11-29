@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Credenciais ficam no Keystore/EncryptedSharedPreferences e NÃO devem ir para backup. -->
+    <exclude domain="sharedpref" path="." />
+    <!-- DataStore tem PII (RA, matrícula, curso, email): também fora do backup. -->
+    <exclude domain="file" path="datastore/" />
+</full-backup-content>

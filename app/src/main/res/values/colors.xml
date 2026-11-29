@@ -1,0 +1,7 @@
+<resources>
+    <!-- Paleta de marca "bandeco." -->
+    <color name="brand_vermelho">#E44732</color>
+    <color name="brand_creme">#F6F3E9</color>
+    <color name="brand_carvao">#252923</color>
+    <color name="ic_launcher_background">#E44732</color>
+</resources>
