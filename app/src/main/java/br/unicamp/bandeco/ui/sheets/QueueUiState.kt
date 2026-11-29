@@ -1,9 +1,9 @@
 package br.unicamp.bandeco.ui.sheets
 
+import br.unicamp.bandeco.core.util.NivelLotacao
 import br.unicamp.bandeco.domain.model.CurvaFila
 import br.unicamp.bandeco.domain.model.Restaurante
 import br.unicamp.bandeco.domain.model.SlotFila
-import br.unicamp.bandeco.ui.home.NivelLotacao
 import br.unicamp.bandeco.ui.home.QueueSheetUiState
 import br.unicamp.bandeco.ui.home.RestaurantQueueCardUi
 

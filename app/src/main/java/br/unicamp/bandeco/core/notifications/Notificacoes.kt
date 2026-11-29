@@ -6,7 +6,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -19,22 +18,12 @@ import br.unicamp.bandeco.R
 object Notificacoes {
 
     const val CANAL_CARDAPIO = "cardapio"
-    const val CANAL_AVALIACAO = "avaliacao"
     const val CANAL_SALDO = "saldo"
 
     private const val ID_CARDAPIO = 1001
-    private const val ID_AVALIACAO = 1002
     private const val ID_SALDO = 1003
 
-    internal const val ACTION_VOTO_NOTIFICACAO = "br.unicamp.bandeco.ACTION_VOTO_NOTIFICACAO"
-    internal const val EXTRA_MEAL_ID = "extra_meal_id"
-    internal const val EXTRA_GOSTOU = "extra_gostou"
-    internal const val EXTRA_NOTIF_ID = "extra_notif_id"
-
     private const val PACOTE_CARTEIRINHA_UNICAMP = "br.unicamp.carteirinha"
-
-    @Volatile
-    var onVotoRecebido: ((context: Context, mealId: String, gostou: Boolean) -> Unit)? = null
 
     fun criarCanais(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -45,13 +34,6 @@ object Notificacoes {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Resumo do almoço e do jantar antes do horário de abertura."
-            },
-            NotificationChannel(
-                CANAL_AVALIACAO,
-                "Avaliação da refeição",
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply {
-                description = "Lembrete rápido para avaliar a refeição com 1 toque."
             },
             NotificationChannel(
                 CANAL_SALDO,
@@ -101,33 +83,6 @@ object Notificacoes {
         disparar(context, ID_CARDAPIO, builder.build())
     }
 
-    fun notificarAvaliacao(
-        context: Context,
-        mealId: String,
-        titulo: String,
-        resumoLinha: String,
-        textoCompleto: String,
-    ) {
-        if (!podeNotificar(context)) return
-        criarCanais(context)
-
-        val gosteiPi = votoPendingIntent(context, mealId, gostou = true, requestCode = ID_AVALIACAO + 1)
-        val ruimPi = votoPendingIntent(context, mealId, gostou = false, requestCode = ID_AVALIACAO + 2)
-
-        val builder = NotificationCompat.Builder(context, CANAL_AVALIACAO)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setColor(ContextCompat.getColor(context, R.color.brand_vermelho))
-            .setContentTitle(titulo)
-            .setContentText(resumoLinha)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(textoCompleto))
-            .setAutoCancel(true)
-            .setContentIntent(appLaunchPendingIntent(context, ID_AVALIACAO))
-            .addAction(0, "Gostei", gosteiPi)
-            .addAction(0, "Ruim", ruimPi)
-
-        disparar(context, ID_AVALIACAO, builder.build())
-    }
-
     fun notificarSaldoBaixo(
         context: Context,
         saldoFormatado: String,
@@ -171,26 +126,6 @@ object Notificacoes {
         NotificationManagerCompat.from(context).notify(id, notification)
     }
 
-    private fun votoPendingIntent(
-        context: Context,
-        mealId: String,
-        gostou: Boolean,
-        requestCode: Int,
-    ): PendingIntent {
-        val intent = Intent(context, NotificationVoteReceiver::class.java).apply {
-            action = ACTION_VOTO_NOTIFICACAO
-            putExtra(EXTRA_MEAL_ID, mealId)
-            putExtra(EXTRA_GOSTOU, gostou)
-            putExtra(EXTRA_NOTIF_ID, ID_AVALIACAO)
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
-
     private fun appLaunchPendingIntent(context: Context, requestCode: Int): PendingIntent? {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?: return null
@@ -211,19 +146,5 @@ object Notificacoes {
             if (!granted) return false
         }
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
-}
-
-class NotificationVoteReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Notificacoes.ACTION_VOTO_NOTIFICACAO) return
-        val mealId = intent.getStringExtra(Notificacoes.EXTRA_MEAL_ID) ?: return
-        val gostou = intent.getBooleanExtra(Notificacoes.EXTRA_GOSTOU, true)
-        val notifId = intent.getIntExtra(Notificacoes.EXTRA_NOTIF_ID, -1)
-
-        Notificacoes.onVotoRecebido?.invoke(context, mealId, gostou)
-        if (notifId >= 0) {
-            NotificationManagerCompat.from(context).cancel(notifId)
-        }
     }
 }

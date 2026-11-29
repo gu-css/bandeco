@@ -2,6 +2,7 @@ package br.unicamp.bandeco.ui.home
 
 import android.content.Context
 import android.content.Intent
+import br.unicamp.bandeco.core.util.RefeicaoTexto
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
 import br.unicamp.bandeco.domain.model.Refeicao
@@ -48,7 +49,7 @@ object ShareCardapioHelper {
 
         lines += ""
         when {
-            showTrad && showVeg && pratosPrincipaisIguais(tradPrato, vegPrato) -> {
+            showTrad && showVeg && RefeicaoTexto.mesmosPratos(tradPrato, vegPrato) -> {
                 lines += "Prato principal (Tradicional & Vegano): ${joinVariantes(tradPrato)}"
             }
             else -> {

@@ -10,6 +10,8 @@ enum class NivelLotacao(val label: String, val siglaCurta: String) {
     MODERADO("Moderado", "Mod."),
     CHEIO("Cheio", "Cheio"),
     LOTADO("Lotado", "Lotado"),
+    FECHADO("Fechado", "Fech."),
+    INDISPONIVEL("Indisponível", "--"),
 }
 
 private val FORMATO_LAST_UPDATE_DOIS_PONTOS: DateTimeFormatter =

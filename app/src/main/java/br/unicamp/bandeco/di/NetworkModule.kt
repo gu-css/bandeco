@@ -3,7 +3,6 @@ package br.unicamp.bandeco.di
 import br.unicamp.bandeco.data.remote.BandecoBackendApi
 import br.unicamp.bandeco.data.remote.CameraApi
 import br.unicamp.bandeco.data.remote.CardapioApi
-import br.unicamp.bandeco.data.remote.GitHubReleaseApi
 import br.unicamp.bandeco.data.remote.SaldoApi
 import dagger.Module
 import dagger.Provides
@@ -26,7 +25,6 @@ object NetworkModule {
     const val BASE_CAMERAS = "https://webservices.prefeitura.unicamp.br/"
     const val BASE_SISTCORP = "https://sistcorp.unicamp.br/"
     const val BASE_BACKEND = "https://bandeco-api.bandeco-backend.workers.dev/"
-    const val BASE_GITHUB = "https://api.github.com/"
 
     @Provides
     @Singleton
@@ -97,12 +95,6 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    @GitHubRetrofit
-    fun provideGitHubRetrofit(client: OkHttpClient, json: Json): Retrofit =
-        retrofit(BASE_GITHUB, client, json)
-
-    @Provides
-    @Singleton
     fun provideCardapioApi(@PrefeituraRetrofit retrofit: Retrofit): CardapioApi =
         retrofit.create(CardapioApi::class.java)
 
@@ -120,9 +112,4 @@ object NetworkModule {
     @Singleton
     fun provideBandecoBackendApi(@BackendRetrofit retrofit: Retrofit): BandecoBackendApi =
         retrofit.create(BandecoBackendApi::class.java)
-
-    @Provides
-    @Singleton
-    fun provideGitHubReleaseApi(@GitHubRetrofit retrofit: Retrofit): GitHubReleaseApi =
-        retrofit.create(GitHubReleaseApi::class.java)
 }

@@ -55,9 +55,11 @@ data class VotoPendente(
 )
 
 @Singleton
-class ConfiguracoesRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
+class ConfiguracoesRepository internal constructor(
+    private val dataStore: DataStore<Preferences>,
 ) {
+    @Inject
+    constructor(@ApplicationContext context: Context) : this(context.dataStore)
     private object Keys {
         val CONTEUDO_EXIBICAO = stringPreferencesKey("conteudo_exibicao")
         val CATEGORIA_REFEICAO = stringPreferencesKey("categoria_refeicao")
@@ -92,7 +94,7 @@ class ConfiguracoesRepository @Inject constructor(
 
     private val installIdMutex = Mutex()
 
-    val configuracoes: Flow<Configuracoes> = context.dataStore.data.map { prefs ->
+    val configuracoes: Flow<Configuracoes> = dataStore.data.map { prefs ->
         Configuracoes(
             conteudoExibicao = prefs[Keys.CONTEUDO_EXIBICAO]
                 ?.let { runCatching { ConteudoExibicao.valueOf(it) }.getOrNull() }
@@ -118,59 +120,59 @@ class ConfiguracoesRepository @Inject constructor(
 
     suspend fun atuais(): Configuracoes = configuracoes.first()
 
-    suspend fun concluirOnboarding() = context.dataStore.edit { it[Keys.ONBOARDING] = true }
+    suspend fun concluirOnboarding() = dataStore.edit { it[Keys.ONBOARDING] = true }
 
-    suspend fun definirConteudoExibicao(conteudo: ConteudoExibicao) = context.dataStore.edit {
+    suspend fun definirConteudoExibicao(conteudo: ConteudoExibicao) = dataStore.edit {
         it[Keys.CONTEUDO_EXIBICAO] = conteudo.name
     }
 
-    suspend fun definirCategoriaRefeicao(categoria: CategoriaRefeicao) = context.dataStore.edit {
+    suspend fun definirCategoriaRefeicao(categoria: CategoriaRefeicao) = dataStore.edit {
         it[Keys.CATEGORIA_REFEICAO] = categoria.name
     }
 
-    suspend fun definirMostrarAlergias(mostrar: Boolean) = context.dataStore.edit {
+    suspend fun definirMostrarAlergias(mostrar: Boolean) = dataStore.edit {
         it[Keys.MOSTRAR_ALERGIAS] = mostrar
     }
 
-    suspend fun definirNotificarAlmoco(ativo: Boolean) = context.dataStore.edit {
+    suspend fun definirNotificarAlmoco(ativo: Boolean) = dataStore.edit {
         it[Keys.NOTIF_ALMOCO_ON] = ativo
     }
 
-    suspend fun definirHoraAlmoco(hora: String) = context.dataStore.edit {
+    suspend fun definirHoraAlmoco(hora: String) = dataStore.edit {
         it[Keys.HORA_ALMOCO] = hora
     }
 
-    suspend fun definirNotificarJanta(ativo: Boolean) = context.dataStore.edit {
+    suspend fun definirNotificarJanta(ativo: Boolean) = dataStore.edit {
         it[Keys.NOTIF_JANTA_ON] = ativo
     }
 
-    suspend fun definirHoraJanta(hora: String) = context.dataStore.edit {
+    suspend fun definirHoraJanta(hora: String) = dataStore.edit {
         it[Keys.HORA_JANTA] = hora
     }
 
-    suspend fun definirAvaliarRefeicoes(avaliar: Boolean) = context.dataStore.edit {
+    suspend fun definirAvaliarRefeicoes(avaliar: Boolean) = dataStore.edit {
         it[Keys.AVALIAR_REFEICOES] = avaliar
     }
 
-    suspend fun definirTema(tema: TemaApp) = context.dataStore.edit {
+    suspend fun definirTema(tema: TemaApp) = dataStore.edit {
         it[Keys.TEMA] = tema.name
     }
 
-    suspend fun definirUsarCoresDoSistema(usar: Boolean) = context.dataStore.edit {
+    suspend fun definirUsarCoresDoSistema(usar: Boolean) = dataStore.edit {
         it[Keys.USAR_CORES_SISTEMA] = usar
     }
 
-    suspend fun definirOcultarSaldo(ocultar: Boolean) = context.dataStore.edit {
+    suspend fun definirOcultarSaldo(ocultar: Boolean) = dataStore.edit {
         it[Keys.OCULTAR_SALDO] = ocultar
     }
 
-    suspend fun definirAvisarSaldoBaixo(avisar: Boolean) = context.dataStore.edit {
+    suspend fun definirAvisarSaldoBaixo(avisar: Boolean) = dataStore.edit {
         it[Keys.AVISAR_SALDO_BAIXO] = avisar
     }
 
     // ---- Cache do saldo e contadores de falha ----
 
-    suspend fun salvarSaldo(cartao: Cartao, atualizadoEm: Long) = context.dataStore.edit {
+    suspend fun salvarSaldo(cartao: Cartao, atualizadoEm: Long) = dataStore.edit {
         it[Keys.SALDO_MATRICULA] = cartao.matricula
         it[Keys.SALDO_CURSO] = cartao.curso
         it[Keys.SALDO_CATEGORIA] = cartao.categoria
@@ -183,7 +185,7 @@ class ConfiguracoesRepository @Inject constructor(
     }
 
     suspend fun saldoCache(): Pair<Cartao, Long>? {
-        val prefs = context.dataStore.data.first()
+        val prefs = dataStore.data.first()
         val matricula = prefs[Keys.SALDO_MATRICULA] ?: return null
         val em = prefs[Keys.SALDO_EM] ?: return null
         val saldo = prefs[Keys.SALDO_CENTAVOS]?.let { it / 100.0 }
@@ -198,7 +200,7 @@ class ConfiguracoesRepository @Inject constructor(
         return cartao to em
     }
 
-    suspend fun limparSaldo() = context.dataStore.edit {
+    suspend fun limparSaldo() = dataStore.edit {
         it.remove(Keys.SALDO_MATRICULA)
         it.remove(Keys.SALDO_CURSO)
         it.remove(Keys.SALDO_CATEGORIA)
@@ -212,27 +214,27 @@ class ConfiguracoesRepository @Inject constructor(
     }
 
     suspend fun menorRefeicoesNotificada(): Int? =
-        context.dataStore.data.first()[Keys.MENOR_REFEICOES_NOTIFICADA]
+        dataStore.data.first()[Keys.MENOR_REFEICOES_NOTIFICADA]
 
-    suspend fun definirMenorRefeicoesNotificada(valor: Int?) = context.dataStore.edit {
+    suspend fun definirMenorRefeicoesNotificada(valor: Int?) = dataStore.edit {
         if (valor == null) it.remove(Keys.MENOR_REFEICOES_NOTIFICADA)
         else it[Keys.MENOR_REFEICOES_NOTIFICADA] = valor
     }
 
     suspend fun registrarFalhaAuth(): Int {
         var total = 0
-        context.dataStore.edit {
+        dataStore.edit {
             total = (it[Keys.FALHAS_AUTH] ?: 0) + 1
             it[Keys.FALHAS_AUTH] = total
         }
         return total
     }
 
-    suspend fun limparFalhasAuth() = context.dataStore.edit { it[Keys.FALHAS_AUTH] = 0 }
+    suspend fun limparFalhasAuth() = dataStore.edit { it[Keys.FALHAS_AUTH] = 0 }
 
     suspend fun registrarFalhaServidor(): Int {
         var total = 0
-        context.dataStore.edit {
+        dataStore.edit {
             total = (it[Keys.FALHAS_SERVIDOR] ?: 0) + 1
             it[Keys.FALHAS_SERVIDOR] = total
         }
@@ -242,22 +244,22 @@ class ConfiguracoesRepository @Inject constructor(
     // ---- Identificador anônimo, votos locais (`meuVoto_$mealId`) e média cacheada ----
 
     suspend fun obterOuCriarInstallId(): String = installIdMutex.withLock {
-        val atual = context.dataStore.data.first()[Keys.INSTALL_ID]
+        val atual = dataStore.data.first()[Keys.INSTALL_ID]
         if (!atual.isNullOrBlank()) return atual
         val novo = UUID.randomUUID().toString()
-        context.dataStore.edit { it[Keys.INSTALL_ID] = novo }
-        return context.dataStore.data.first()[Keys.INSTALL_ID] ?: novo
+        dataStore.edit { it[Keys.INSTALL_ID] = novo }
+        return dataStore.data.first()[Keys.INSTALL_ID] ?: novo
     }
 
     suspend fun meuVoto(mealId: String): Boolean? =
-        parseMeuVoto(context.dataStore.data.first()[stringPreferencesKey("meuVoto_$mealId")])
+        parseMeuVoto(dataStore.data.first()[stringPreferencesKey("meuVoto_$mealId")])
 
     fun meuVotoFlow(mealId: String): Flow<Boolean?> =
-        context.dataStore.data.map { prefs ->
+        dataStore.data.map { prefs ->
             parseMeuVoto(prefs[stringPreferencesKey("meuVoto_$mealId")])
         }
 
-    suspend fun definirMeuVoto(mealId: String, gostou: Boolean?) = context.dataStore.edit { prefs ->
+    suspend fun definirMeuVoto(mealId: String, gostou: Boolean?) = dataStore.edit { prefs ->
         val chave = stringPreferencesKey("meuVoto_$mealId")
         when (gostou) {
             true -> prefs[chave] = "UP"
@@ -267,7 +269,7 @@ class ConfiguracoesRepository @Inject constructor(
     }
 
     suspend fun mediaCache(mealId: String): MediaVoto? {
-        val prefs = context.dataStore.data.first()
+        val prefs = dataStore.data.first()
         val votos = prefs[intPreferencesKey("votos_$mealId")] ?: return null
         val pct = prefs[intPreferencesKey("pct_$mealId")] ?: 0
         val meuVoto = parseMeuVoto(prefs[stringPreferencesKey("meuVoto_$mealId")])
@@ -275,19 +277,19 @@ class ConfiguracoesRepository @Inject constructor(
     }
 
     fun mediaCacheFlow(mealId: String): Flow<MediaVoto?> =
-        context.dataStore.data.map { prefs ->
+        dataStore.data.map { prefs ->
             val votos = prefs[intPreferencesKey("votos_$mealId")] ?: return@map null
             val pct = prefs[intPreferencesKey("pct_$mealId")] ?: 0
             val meuVoto = parseMeuVoto(prefs[stringPreferencesKey("meuVoto_$mealId")])
             MediaVoto(mealId = mealId, pctGostou = pct, votos = votos, meuVoto = meuVoto)
         }
 
-    suspend fun salvarMediaCache(media: MediaVoto) = context.dataStore.edit { prefs ->
+    suspend fun salvarMediaCache(media: MediaVoto) = dataStore.edit { prefs ->
         prefs[intPreferencesKey("pct_${media.mealId}")] = media.pctGostou
         prefs[intPreferencesKey("votos_${media.mealId}")] = media.votos
     }
 
-    suspend fun marcarVotoPendente(mealId: String, gostou: Boolean?) = context.dataStore.edit { prefs ->
+    suspend fun marcarVotoPendente(mealId: String, gostou: Boolean?) = dataStore.edit { prefs ->
         prefs[stringPreferencesKey("pend_voto_$mealId")] = when (gostou) {
             true -> "UP"
             false -> "DOWN"
@@ -295,12 +297,12 @@ class ConfiguracoesRepository @Inject constructor(
         }
     }
 
-    suspend fun limparVotoPendente(mealId: String) = context.dataStore.edit { prefs ->
+    suspend fun limparVotoPendente(mealId: String) = dataStore.edit { prefs ->
         prefs.remove(stringPreferencesKey("pend_voto_$mealId"))
     }
 
     suspend fun votosPendentes(): List<VotoPendente> {
-        val prefs = context.dataStore.data.first()
+        val prefs = dataStore.data.first()
         return prefs.asMap().entries.mapNotNull { (key, value) ->
             if (!key.name.startsWith("pend_voto_")) return@mapNotNull null
             val mealId = key.name.removePrefix("pend_voto_")
@@ -317,7 +319,7 @@ class ConfiguracoesRepository @Inject constructor(
     /** Remove chaves antigas de votos e médias cacheadas anteriores ao corte (padrão: 7 dias). */
     suspend fun limparVotosAntigos(dias: Int = 7) {
         val corte = LocalDate.now().minusDays(dias.toLong())
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs.asMap().keys
                 .map { it.name }
                 .filter {
@@ -342,14 +344,14 @@ class ConfiguracoesRepository @Inject constructor(
     // ---- Metadados de atualização e config remota ----
 
     suspend fun ultimaChecagemUpdateMs(): Long =
-        context.dataStore.data.first()[Keys.UPDATE_CHECADO_EM] ?: 0L
+        dataStore.data.first()[Keys.UPDATE_CHECADO_EM] ?: 0L
 
-    suspend fun registrarChecagemUpdate(instanteMs: Long) = context.dataStore.edit {
+    suspend fun registrarChecagemUpdate(instanteMs: Long) = dataStore.edit {
         it[Keys.UPDATE_CHECADO_EM] = instanteMs
     }
 
     suspend fun salvarRemoteConfig(bannerAviso: String?, minSupportedVersion: String?, precos: Map<String, Double>) {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             if (bannerAviso.isNullOrBlank()) prefs.remove(Keys.REMOTE_BANNER)
             else prefs[Keys.REMOTE_BANNER] = bannerAviso
             if (minSupportedVersion.isNullOrBlank()) prefs.remove(Keys.REMOTE_MIN_VERSION)
@@ -361,10 +363,10 @@ class ConfiguracoesRepository @Inject constructor(
     }
 
     suspend fun bannerAvisoRemoto(): String? =
-        context.dataStore.data.first()[Keys.REMOTE_BANNER]
+        dataStore.data.first()[Keys.REMOTE_BANNER]
 
     suspend fun precoRemoto(categoria: CategoriaRefeicao): Double? =
-        context.dataStore.data.first()[floatPreferencesKey("preco_remoto_${categoria.name}")]?.toDouble()
+        dataStore.data.first()[floatPreferencesKey("preco_remoto_${categoria.name}")]?.toDouble()
 
     private fun parseMeuVoto(valor: String?): Boolean? = when (valor) {
         "UP" -> true

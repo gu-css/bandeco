@@ -170,18 +170,6 @@ class BandecoApplication : Application() {
     }
 
     private fun configurarNotificacoesEWorkers(entryPoint: AppEntryPoint) {
-        Notificacoes.onVotoRecebido = { context, mealId, gostou ->
-            appScope.launch {
-                val ratingRepo = entryPoint.ratingRepository()
-                ratingRepo.votarLocal(mealId, gostou)
-                val envio = ratingRepo.enviarVotoRemoto(mealId, gostou)
-                if (envio.isFailure) {
-                    VotoSyncWorker.enfileirar(context, mealId)
-                }
-                runCatching { BandecoGlanceWidget().updateAll(context) }
-            }
-        }
-
         MenuNotifierWorker.handler = MenuNotifierHandler { context, periodo ->
             val prefs = entryPoint.configuracoesRepository()
             val cfg = prefs.atuais()

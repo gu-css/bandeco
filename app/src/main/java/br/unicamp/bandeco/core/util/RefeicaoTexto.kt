@@ -2,15 +2,19 @@ package br.unicamp.bandeco.core.util
 
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
 import br.unicamp.bandeco.domain.model.Refeicao
+import java.text.Normalizer
 
 /**
  * Monta e compara textos de uma refeição (tradicional + vegano combinados),
- * ignorando diferenças triviais ("branco" vs "integral") e respeitando [ConteudoExibicao].
+ * ignorando diferenças triviais ("branco" vs "integral", caixa e acentos) e respeitando [ConteudoExibicao].
  */
 object RefeicaoTexto {
 
+    private val DIACRITICS_REGEX = Regex("\\p{Mn}+")
+
     fun normalizarItem(valor: String): String =
-        valor.trim()
+        Normalizer.normalize(valor.trim(), Normalizer.Form.NFD)
+            .replace(DIACRITICS_REGEX, "")
             .lowercase()
             .split(Regex("\\s+"))
             .filterNot { it == "integral" || it == "branco" }

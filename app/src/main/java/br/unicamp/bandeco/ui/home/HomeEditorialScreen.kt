@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.unicamp.bandeco.core.util.NivelLotacao
 import br.unicamp.bandeco.domain.model.CategoriaRefeicao
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
@@ -425,7 +426,7 @@ private fun LiveQueueStrip(
                             .background(rsNivel.dotColor()),
                     )
                     Text(
-                        text = "RS ${rsNivel.fullLabel} · RU e RA fechados",
+                        text = "RS ${rsNivel.label} · RU e RA fechados",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -450,7 +451,7 @@ private fun LiveQueueStrip(
                                 .background(item.nivel.dotColor()),
                         )
                         Text(
-                            text = "${item.restaurante.sigla} ${if (item.fechado) "Fech." else item.nivel.shortLabel}",
+                            text = "${item.restaurante.sigla} ${if (item.fechado) "Fech." else item.nivel.siglaCurta}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,

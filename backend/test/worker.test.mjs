@@ -253,4 +253,31 @@ describe("Bandeco Cloudflare Worker", () => {
     assert.equal(res.data.precos.ESTUDANTE.refeicao, 3.0);
     assert.equal(res.data.precos.SERVIDOR_ACIMA_4_SM.refeicao, 16.25);
   });
+
+  it("skips RU in curva_fila when only one of the two RU cameras responds", async () => {
+    const db = createInMemoryD1();
+    const env = { DB: db };
+    const tuesdayLunch = new Date("2026-11-24T15:10:00Z");
+
+    const partialFetch = async (url) => {
+      if (String(url).includes("cam_ru_b2")) {
+        return new Response("upstream error", { status: 500 });
+      }
+      const counts = { cam_ru_a2: "15", cam_ra2: "6", cam_rs2: "9" };
+      const key = Object.keys(counts).find((k) => String(url).includes(k));
+      return new Response(JSON.stringify({ number_of_people: counts[key] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    await collectCameraReadings(env, partialFetch, tuesdayLunch);
+
+    const ru = await reqJson(env, "/filas/curva?restaurante=RU&diaSemana=2");
+    assert.equal(ru.data.slots.length, 0);
+    const ra = await reqJson(env, "/filas/curva?restaurante=RA&diaSemana=2");
+    assert.equal(ra.data.slots[0].mediaHistorica, 6);
+    const rs = await reqJson(env, "/filas/curva?restaurante=RS&diaSemana=2");
+    assert.equal(rs.data.slots[0].mediaHistorica, 9);
+  });
 });

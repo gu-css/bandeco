@@ -1,7 +1,6 @@
 package br.unicamp.bandeco.ui.sheets
 
 import android.graphics.BitmapFactory
-import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -288,8 +287,8 @@ private fun RestaurantSelectorCard(
 
             val statusText = when {
                 card.fechado -> "Fechado"
-                card.pessoas != null -> "${card.nivel.shortLabel} (${card.pessoas})"
-                else -> card.nivel.shortLabel
+                card.pessoas != null -> "${card.nivel.siglaCurta} (${card.pessoas})"
+                else -> card.nivel.siglaCurta
             }
             Text(
                 text = statusText,
@@ -311,8 +310,8 @@ private fun CameraViewer16x9(
     camera: br.unicamp.bandeco.ui.home.CameraSnapshotUi,
     onRetry: () -> Unit,
 ) {
-    val decodedBitmap: ImageBitmap? = remember(camera.imageJpgB64) {
-        decodeBase64Bitmap(camera.imageJpgB64)
+    val decodedBitmap: ImageBitmap? = remember(camera.imageJpgBytes) {
+        decodeJpegBitmap(camera.imageJpgBytes)
     }
 
     Surface(
@@ -365,7 +364,7 @@ private fun CameraViewer16x9(
                         if (camera.pessoas != null) {
                             append("${camera.pessoas} pessoas · ")
                         }
-                        append(camera.nivel.fullLabel)
+                        append(camera.nivel.label)
                         if (!camera.lastUpdateLabel.isNullOrBlank()) {
                             append(" · ${camera.lastUpdateLabel}")
                         }
@@ -441,11 +440,9 @@ private fun OperatingHoursTable(
     }
 }
 
-private fun decodeBase64Bitmap(b64: String?): ImageBitmap? {
-    if (b64.isNullOrBlank()) return null
+private fun decodeJpegBitmap(bytes: ByteArray?): ImageBitmap? {
+    if (bytes == null || bytes.isEmpty()) return null
     return runCatching {
-        val clean = b64.substringAfter("base64,", b64).trim()
-        val bytes = Base64.decode(clean, Base64.DEFAULT)
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }.getOrNull()
 }

@@ -50,9 +50,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.unicamp.bandeco.core.util.formatarSaldo
 import br.unicamp.bandeco.domain.model.CategoriaRefeicao
 import br.unicamp.bandeco.ui.home.RaPassUiState
-import br.unicamp.bandeco.ui.home.formatarReais
 import br.unicamp.bandeco.ui.theme.BandecoShapes
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -209,7 +209,7 @@ fun RaPassSheetContent(
                         text = when {
                             isBolsista -> "Bolsista · Isento"
                             state.ocultarSaldo -> "R$ ••••"
-                            else -> formatarReais(state.saldo)
+                            else -> formatarSaldo(state.saldo)
                         },
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontSize = 32.sp,
@@ -244,7 +244,7 @@ fun RaPassSheetContent(
                     val catText = if (isBolsista) {
                         "Bolsista · Isento"
                     } else {
-                        "${state.categoria.label} · ${formatarReais(state.categoria.precoRefeicao)}"
+                        "${state.categoria.label} · ${formatarSaldo(state.precoEfetivo)}"
                     }
                     Surface(
                         onClick = { categoryMenuExpanded = true },
@@ -277,7 +277,7 @@ fun RaPassSheetContent(
                             val itemLabel = if (cat == CategoriaRefeicao.BOLSISTA) {
                                 "${cat.label} · Isento"
                             } else {
-                                "${cat.label} · ${formatarReais(cat.precoRefeicao)}"
+                                "${cat.label} · ${formatarSaldo(state.precoPorCategoria(cat))}"
                             }
                             DropdownMenuItem(
                                 text = { Text(itemLabel) },

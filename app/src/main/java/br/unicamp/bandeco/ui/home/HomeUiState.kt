@@ -1,9 +1,10 @@
 package br.unicamp.bandeco.ui.home
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import br.unicamp.bandeco.core.util.NivelLotacao
+import br.unicamp.bandeco.core.util.formatarSaldo
 import br.unicamp.bandeco.domain.model.CategoriaRefeicao
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
 import br.unicamp.bandeco.domain.model.CurvaFila
@@ -11,6 +12,8 @@ import br.unicamp.bandeco.domain.model.DiaCardapio
 import br.unicamp.bandeco.domain.model.MediaVoto
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
 import br.unicamp.bandeco.domain.model.Restaurante
+import br.unicamp.bandeco.domain.saldo.SaldoAvisoPolicy
+import br.unicamp.bandeco.ui.theme.LocalBandecoDarkTheme
 import br.unicamp.bandeco.ui.theme.StatusBusyBgDark
 import br.unicamp.bandeco.ui.theme.StatusBusyBgLight
 import br.unicamp.bandeco.ui.theme.StatusBusyDark
@@ -23,26 +26,12 @@ import br.unicamp.bandeco.ui.theme.StatusWarnBgDark
 import br.unicamp.bandeco.ui.theme.StatusWarnBgLight
 import br.unicamp.bandeco.ui.theme.StatusWarnDark
 import br.unicamp.bandeco.ui.theme.StatusWarnLight
-import java.text.Normalizer
 import java.time.LocalDate
 import java.util.Locale
 
-enum class NivelLotacao(
-    val shortLabel: String,
-    val fullLabel: String,
-) {
-    VAZIO("Vazio", "Vazio"),
-    TRANQUILO("Tranq.", "Tranquilo"),
-    MODERADO("Mod.", "Moderado"),
-    CHEIO("Cheio", "Cheio"),
-    LOTADO("Lotado", "Lotado"),
-    FECHADO("Fechado", "Fechado"),
-    INDISPONIVEL("--", "Indisponível"),
-}
-
 @Composable
 fun NivelLotacao.dotColor(): Color {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalBandecoDarkTheme.current
     return when (this) {
         NivelLotacao.VAZIO, NivelLotacao.TRANQUILO -> if (dark) StatusGoodDark else StatusGoodLight
         NivelLotacao.MODERADO -> if (dark) StatusWarnDark else StatusWarnLight
@@ -53,7 +42,7 @@ fun NivelLotacao.dotColor(): Color {
 
 @Composable
 fun NivelLotacao.containerColor(): Color {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalBandecoDarkTheme.current
     return when (this) {
         NivelLotacao.VAZIO, NivelLotacao.TRANQUILO -> if (dark) StatusGoodBgDark else StatusGoodBgLight
         NivelLotacao.MODERADO -> if (dark) StatusWarnBgDark else StatusWarnBgLight
@@ -101,12 +90,35 @@ data class QueueHoursRowUi(
 data class CameraSnapshotUi(
     val pessoas: Int? = null,
     val nivel: NivelLotacao = NivelLotacao.INDISPONIVEL,
-    val imageJpgB64: String? = null,
+    val imageJpgBytes: ByteArray? = null,
     val lastUpdateLabel: String? = null,
     val isStale: Boolean = false,
     val isLoading: Boolean = false,
     val hasError: Boolean = false,
-)
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is CameraSnapshotUi) return false
+        return pessoas == other.pessoas &&
+            nivel == other.nivel &&
+            imageJpgBytes.contentEquals(other.imageJpgBytes) &&
+            lastUpdateLabel == other.lastUpdateLabel &&
+            isStale == other.isStale &&
+            isLoading == other.isLoading &&
+            hasError == other.hasError
+    }
+
+    override fun hashCode(): Int {
+        var result = pessoas ?: 0
+        result = 31 * result + nivel.hashCode()
+        result = 31 * result + (imageJpgBytes?.contentHashCode() ?: 0)
+        result = 31 * result + (lastUpdateLabel?.hashCode() ?: 0)
+        result = 31 * result + isStale.hashCode()
+        result = 31 * result + isLoading.hashCode()
+        result = 31 * result + hasError.hashCode()
+        return result
+    }
+}
 
 data class RestaurantQueueCardUi(
     val restaurante: Restaurante,
@@ -130,17 +142,30 @@ data class RaPassUiState(
     val matricula: String = "",
     val saldo: Double = 0.0,
     val categoria: CategoriaRefeicao = CategoriaRefeicao.ESTUDANTE,
+    val precoRefeicaoOverride: Double? = null,
+    val precosRemotos: Map<CategoriaRefeicao, Double> = emptyMap(),
     val ocultarSaldo: Boolean = false,
     val alertaSaldoBaixo: Boolean = true,
     val isRefreshing: Boolean = false,
     val erroAtualizacao: String? = null,
     val ultimaAtualizacao: String? = null,
 ) {
+    val precoEfetivo: Double
+        get() = precoPorCategoria(categoria)
+
+    fun precoPorCategoria(cat: CategoriaRefeicao): Double =
+        if (cat == CategoriaRefeicao.BOLSISTA) 0.0
+        else precosRemotos[cat] ?: (if (cat == categoria) precoRefeicaoOverride else null) ?: cat.precoRefeicao
+
     val refeicoesRestantes: Int
-        get() = if (categoria == CategoriaRefeicao.BOLSISTA || categoria.precoRefeicao <= 0.0) {
+        get() = if (categoria == CategoriaRefeicao.BOLSISTA) {
             0
         } else {
-            (saldo / categoria.precoRefeicao).toInt().coerceAtLeast(0)
+            SaldoAvisoPolicy.refeicoesRestantes(
+                saldo = saldo,
+                categoria = categoria,
+                precoOverride = precoEfetivo,
+            ).coerceAtLeast(0)
         }
 
     val segmentosPreenchidos: Int
@@ -184,7 +209,6 @@ data class HomeUiState(
 private val PT_BR = Locale.forLanguageTag("pt-BR")
 private val SIGLA_PAREN_REGEX = Regex("""\(([^)]+)\)""")
 private val WHITESPACE_REGEX = Regex("""\s+""")
-private val RICE_WORDING_REGEX = Regex("""\b(branco|integral)\b""", RegexOption.IGNORE_CASE)
 
 internal fun formatarVariantesPrato(texto: String): List<String> {
     if (texto.isBlank()) return emptyList()
@@ -216,37 +240,12 @@ private fun normalizarCaixaPrato(texto: String): String {
     return result
 }
 
-private fun normalizarComparacao(texto: String): String {
-    val decomposed = Normalizer.normalize(texto.trim(), Normalizer.Form.NFD)
-    val noAccents = decomposed.replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
-    return noAccents
-        .lowercase(PT_BR)
-        .replace(WHITESPACE_REGEX, " ")
-        .trim()
-}
-
-internal fun pratosPrincipaisIguais(tradicional: String, vegano: String): Boolean {
-    val normTrad = normalizarComparacao(tradicional)
-    val normVeg = normalizarComparacao(vegano)
-    return normTrad.isNotEmpty() && normTrad == normVeg
-}
-
-internal fun itensSecundariosDiferem(tradicional: String, vegano: String): Boolean {
-    val normTrad = normalizarComparacao(RICE_WORDING_REGEX.replace(tradicional, ""))
-    val normVeg = normalizarComparacao(RICE_WORDING_REGEX.replace(vegano, ""))
-    if (normVeg.isEmpty()) return false
-    return normTrad != normVeg
-}
-
-internal fun formatarReais(valor: Double): String =
-    String.format(PT_BR, "R$ %.2f", valor)
-
 internal fun CartaoPillState.labelTexto(): String = when (this) {
     CartaoPillState.Desconectado -> "Entrar RA"
     CartaoPillState.Bolsista -> "Bolsista · Isento"
     is CartaoPillState.Saldo -> if (oculto) {
         "R$ ••••"
     } else {
-        "${formatarReais(saldo)} · $refeicoesRestantes ref"
+        "${formatarSaldo(saldo)} · $refeicoesRestantes ref"
     }
 }

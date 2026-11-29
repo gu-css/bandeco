@@ -1,7 +1,6 @@
 package br.unicamp.bandeco.di
 
 import br.unicamp.bandeco.core.datastore.ConfiguracoesRepository
-import br.unicamp.bandeco.data.remote.GitHubReleaseApi
 import br.unicamp.bandeco.data.repository.CameraRepository
 import br.unicamp.bandeco.data.repository.CardRepository
 import br.unicamp.bandeco.data.repository.MenuRepository
@@ -19,5 +18,4 @@ interface AppEntryPoint {
     fun cameraRepository(): CameraRepository
     fun cardRepository(): CardRepository
     fun ratingRepository(): RatingRepository
-    fun gitHubReleaseApi(): GitHubReleaseApi
 }

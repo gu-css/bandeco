@@ -20,8 +20,4 @@ annotation class BackendRetrofit
 
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
-annotation class GitHubRetrofit
-
-@Qualifier
-@Retention(AnnotationRetention.BINARY)
 annotation class SistcorpOkHttpClient

@@ -13,6 +13,7 @@ import br.unicamp.bandeco.core.datastore.Configuracoes
 import br.unicamp.bandeco.core.datastore.ConfiguracoesRepository
 import br.unicamp.bandeco.core.update.GitHubReleaseUpdater
 import br.unicamp.bandeco.core.util.FORMATO_HORA
+import br.unicamp.bandeco.core.util.NivelLotacao
 import br.unicamp.bandeco.core.util.TextoCardapio
 import br.unicamp.bandeco.core.util.classificarLotacao
 import br.unicamp.bandeco.core.util.imagemCongelada
@@ -42,7 +43,6 @@ import br.unicamp.bandeco.ui.home.CameraSnapshotUi
 import br.unicamp.bandeco.ui.home.CartaoPillState
 import br.unicamp.bandeco.ui.home.DayChipUi
 import br.unicamp.bandeco.ui.home.HomeUiState
-import br.unicamp.bandeco.ui.home.NivelLotacao
 import br.unicamp.bandeco.ui.home.QueueHoursRowUi
 import br.unicamp.bandeco.ui.home.QueueSheetUiState
 import br.unicamp.bandeco.ui.home.RaLoginUiState
@@ -60,7 +60,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Base64
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.async
@@ -92,6 +91,7 @@ class BandecoViewModel @Inject constructor(
     private var cartaoAtual: Cartao? = null
     private var cartaoAtualizadoEm: Long? = null
     private var configAtual: Configuracoes = Configuracoes()
+    private var precosRemotos: Map<CategoriaRefeicao, Double> = emptyMap()
 
     private val _configPronta = MutableStateFlow(false)
     val configPronta: StateFlow<Boolean> = _configPronta.asStateFlow()
@@ -142,7 +142,12 @@ class BandecoViewModel @Inject constructor(
         }
         viewModelScope.launch { carregarInicial() }
         viewModelScope.launch { checarAtualizacao(force = false) }
-        viewModelScope.launch { ratingRepository.carregarRemoteConfig() }
+        viewModelScope.launch {
+            carregarPrecosRemotosDoCache()
+            if (ratingRepository.carregarRemoteConfig() != null) {
+                carregarPrecosRemotosDoCache()
+            }
+        }
     }
 
     private suspend fun carregarInicial() {
@@ -307,7 +312,7 @@ class BandecoViewModel @Inject constructor(
         }
 
         val sheet = _homeState.value.queueSheetState
-        if (sheet.camera.imageJpgB64 == null && !sheet.camera.isLoading) {
+        if (sheet.camera.imageJpgBytes == null && !sheet.camera.isLoading) {
             carregarDetalhesFila(sheet.selectedRestaurante, sheet.selectedRuCameraIndex)
         }
     }
@@ -335,12 +340,11 @@ class BandecoViewModel @Inject constructor(
             val snapshot = when (cameraRes) {
                 is CameraResult.Ok -> {
                     val cam = cameraRes.camera
-                    val b64 = cam.imagemJpeg?.let { Base64.getEncoder().encodeToString(it) }
                     val horaLabel = parseLastUpdate(cam.atualizadoEm)?.toLocalTime()?.format(FORMATO_HORA)
                     CameraSnapshotUi(
                         pessoas = cam.numeroDePessoas,
                         nivel = mapearLotacao(cam.numeroDePessoas),
-                        imageJpgB64 = b64,
+                        imageJpgBytes = cam.imagemJpeg,
                         lastUpdateLabel = horaLabel,
                         isStale = imagemCongelada(cam.atualizadoEm),
                         isLoading = false,
@@ -671,6 +675,7 @@ class BandecoViewModel @Inject constructor(
         }
         val janelaVotoAberta = janelaAtiva != null && janelaAtiva.periodo == periodoSel
 
+        val precoAtual = precosRemotos[cfg.categoriaRefeicao]
         val cartao = cartaoAtual
         val pill = when {
             cartao == null -> CartaoPillState.Desconectado
@@ -680,6 +685,7 @@ class BandecoViewModel @Inject constructor(
                 refeicoesRestantes = SaldoAvisoPolicy.refeicoesRestantes(
                     saldo = cartao.saldo,
                     categoria = cfg.categoriaRefeicao,
+                    precoOverride = precoAtual,
                 ).coerceAtLeast(0),
                 oculto = cfg.ocultarSaldo,
             )
@@ -689,6 +695,8 @@ class BandecoViewModel @Inject constructor(
             matricula = cartao?.matricula.orEmpty(),
             saldo = cartao?.saldo ?: 0.0,
             categoria = cfg.categoriaRefeicao,
+            precoRefeicaoOverride = precoAtual,
+            precosRemotos = precosRemotos,
             ocultarSaldo = cfg.ocultarSaldo,
             alertaSaldoBaixo = cfg.avisarSaldoBaixo,
             ultimaAtualizacao = cartaoAtualizadoEm?.let { formatarTimestamp(it) },
@@ -729,14 +737,20 @@ class BandecoViewModel @Inject constructor(
         }
     }
 
-    private fun mapearLotacao(pessoas: Int?): NivelLotacao = when (classificarLotacao(pessoas)) {
-        br.unicamp.bandeco.core.util.NivelLotacao.VAZIO -> NivelLotacao.VAZIO
-        br.unicamp.bandeco.core.util.NivelLotacao.TRANQUILO -> NivelLotacao.TRANQUILO
-        br.unicamp.bandeco.core.util.NivelLotacao.MODERADO -> NivelLotacao.MODERADO
-        br.unicamp.bandeco.core.util.NivelLotacao.CHEIO -> NivelLotacao.CHEIO
-        br.unicamp.bandeco.core.util.NivelLotacao.LOTADO -> NivelLotacao.LOTADO
-        null -> NivelLotacao.INDISPONIVEL
+    private suspend fun carregarPrecosRemotosDoCache() {
+        val mapa = buildMap {
+            for (cat in CategoriaRefeicao.entries) {
+                configuracoesRepository.precoRemoto(cat)?.let { put(cat, it) }
+            }
+        }
+        if (mapa != precosRemotos) {
+            precosRemotos = mapa
+            reconstruirEstadoHome()
+        }
     }
+
+    private fun mapearLotacao(pessoas: Int?): NivelLotacao =
+        classificarLotacao(pessoas) ?: NivelLotacao.INDISPONIVEL
 
     private fun formatarChipDia(data: LocalDate, hoje: LocalDate): String = when (data) {
         hoje -> "Hoje"

@@ -392,17 +392,26 @@ export async function collectCameraReadings(
     }),
   );
 
-  // RU has two cameras (entrance + internal queue); sum available readings for total RU queue size.
-  const totals = new Map<RestauranteSigla, number>();
+  // RU has two cameras (entrance + internal queue); only record RU when both cameras succeed.
+  const expectedCounts = new Map<RestauranteSigla, number>([
+    ["RU", 2],
+    ["RA", 1],
+    ["RS", 1],
+  ]);
+  const readings = new Map<RestauranteSigla, { total: number; ok: number }>();
   for (const outcome of responses) {
     if (outcome.status !== "fulfilled") continue;
     const { restaurante, count } = outcome.value;
-    totals.set(restaurante, (totals.get(restaurante) ?? 0) + count);
+    const current = readings.get(restaurante) ?? { total: 0, ok: 0 };
+    readings.set(restaurante, { total: current.total + count, ok: current.ok + 1 });
   }
 
-  if (totals.size === 0) return;
+  const completeTotals = Array.from(readings.entries()).filter(
+    ([restaurante, reading]) => reading.ok === expectedCounts.get(restaurante),
+  );
+  if (completeTotals.length === 0) return;
 
-  const statements = Array.from(totals.entries()).map(([restaurante, pessoas]) =>
+  const statements = completeTotals.map(([restaurante, reading]) =>
     env.DB.prepare(
       `INSERT INTO curva_fila (restaurante, dia_semana, slot_15min, soma_pessoas, amostras, hoje_data, hoje_pessoas)
        VALUES (?1, ?2, ?3, ?4, 1, ?5, ?4)
@@ -411,7 +420,7 @@ export async function collectCameraReadings(
          amostras = curva_fila.amostras + 1,
          hoje_data = excluded.hoje_data,
          hoje_pessoas = excluded.hoje_pessoas`,
-    ).bind(restaurante, brt.diaSemana, brt.slot15min, pessoas, brt.dateStr),
+    ).bind(restaurante, brt.diaSemana, brt.slot15min, reading.total, brt.dateStr),
   );
 
   await env.DB.batch(statements);

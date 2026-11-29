@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.unicamp.bandeco.core.util.RefeicaoTexto
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
 import br.unicamp.bandeco.domain.model.Refeicao
 import br.unicamp.bandeco.ui.theme.BandecoShapes
@@ -69,7 +70,7 @@ fun BentoSidesGrid(
             ConteudoExibicao.TRADICIONAL -> tradVal
             ConteudoExibicao.AMBOS -> tradVal.ifBlank { vegVal }
         }
-        val vegDiff = if (compareVegan && itensSecundariosDiferem(tradVal, vegVal)) {
+        val vegDiff = if (compareVegan && vegVal.isNotBlank() && !RefeicaoTexto.itensIguais(tradVal, vegVal)) {
             formatarVariantesPrato(vegVal).joinToString(" · ")
         } else {
             null
@@ -118,44 +119,26 @@ fun BentoSidesGrid(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Duas colunas independentes (masonry) para evitar caixa vazia quando o card ao lado é alto.
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            BentoTile(
-                data = acompanhamentoTile,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-            )
-            BentoTile(
-                data = guarnicaoTile,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BentoTile(
-                data = saladaTile,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-            )
-            BentoTile(
-                data = sobremesaTile,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BentoTile(data = acompanhamentoTile, modifier = Modifier.fillMaxWidth())
+                BentoTile(data = saladaTile, modifier = Modifier.fillMaxWidth())
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BentoTile(data = guarnicaoTile, modifier = Modifier.fillMaxWidth())
+                BentoTile(data = sobremesaTile, modifier = Modifier.fillMaxWidth())
+            }
         }
 
         if (mostrarAlergias && alergenos.isNotEmpty()) {

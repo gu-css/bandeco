@@ -1,5 +1,6 @@
 package br.unicamp.bandeco.ui.home
 
+import br.unicamp.bandeco.core.util.RefeicaoTexto
 import br.unicamp.bandeco.domain.model.CategoriaRefeicao
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
@@ -53,15 +54,11 @@ class ShareCardapioHelperTest {
     }
 
     @Test
-    fun `pratosPrincipaisIguais detects identical main dishes across accents and case`() {
-        assertTrue(pratosPrincipaisIguais("FEIJÃO TROPEIRO", "feijao tropeiro"))
-        assertFalse(pratosPrincipaisIguais("Frango assado", "Torta de grão de bico"))
-    }
-
-    @Test
-    fun `itensSecundariosDiferem ignores trivial rice wording branco vs integral`() {
-        assertFalse(itensSecundariosDiferem("Arroz branco e feijão", "Arroz integral e feijão"))
-        assertTrue(itensSecundariosDiferem("Purê de batata", "Polenta assada"))
+    fun `RefeicaoTexto mesmosPratos e itensIguais detectam igualdade entre acentos, caixa e arroz`() {
+        assertTrue(RefeicaoTexto.mesmosPratos("FEIJÃO TROPEIRO", "feijao tropeiro"))
+        assertFalse(RefeicaoTexto.mesmosPratos("Frango assado", "Torta de grão de bico"))
+        assertTrue(RefeicaoTexto.itensIguais("Arroz branco e feijão", "Arroz integral e feijão"))
+        assertFalse(RefeicaoTexto.itensIguais("Purê de batata", "Polenta assada"))
     }
 
     @Test
@@ -122,5 +119,13 @@ class ShareCardapioHelperTest {
         val bolsista = RaPassUiState(saldo = 0.0, categoria = CategoriaRefeicao.BOLSISTA)
         assertEquals(0, bolsista.refeicoesRestantes)
         assertEquals(0, bolsista.segmentosPreenchidos)
+
+        val remoto = RaPassUiState(
+            saldo = 20.0,
+            categoria = CategoriaRefeicao.ESTUDANTE,
+            precoRefeicaoOverride = 4.0,
+        )
+        assertEquals(5, remoto.refeicoesRestantes)
+        assertEquals(4.0, remoto.precoEfetivo, 0.001)
     }
 }
