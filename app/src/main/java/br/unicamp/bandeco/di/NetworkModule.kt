@@ -25,7 +25,7 @@ object NetworkModule {
     const val BASE_PREFEITURA = "https://mobile.unicamp.br/"
     const val BASE_CAMERAS = "https://webservices.prefeitura.unicamp.br/"
     const val BASE_SISTCORP = "https://sistcorp.unicamp.br/"
-    const val BASE_BACKEND = "https://bandeco-api.unicamp.workers.dev/"
+    const val BASE_BACKEND = "https://bandeco-api.bandeco-backend.workers.dev/"
     const val BASE_GITHUB = "https://api.github.com/"
 
     @Provides
