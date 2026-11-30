@@ -4,12 +4,16 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -19,6 +23,7 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
+import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -27,11 +32,9 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.color.DynamicThemeColorProviders
-import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -48,7 +51,10 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider as GlanceColorProvider
+import br.unicamp.bandeco.MainActivity
 import br.unicamp.bandeco.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import br.unicamp.bandeco.ui.theme.BandecoDarkColorScheme
 import br.unicamp.bandeco.ui.theme.BandecoLightColorScheme
 import br.unicamp.bandeco.ui.theme.Carvao
@@ -94,10 +100,22 @@ object BandecoWidgetBridge {
 
     @Volatile
     var onVote: (suspend (context: Context, mealId: String, gostou: Boolean) -> Unit)? = null
+
+    val version = MutableStateFlow(0L)
+
+    fun notifyDataChanged() {
+        version.value += 1L
+    }
 }
 
-private val KEY_VOTO_MEAL_ID = stringPreferencesKey("widget_voto_meal_id")
-private val KEY_VOTO_GOSTOU = booleanPreferencesKey("widget_voto_gostou")
+private suspend fun carregarSnapshotSeguro(context: Context): WidgetSnapshot = try {
+    BandecoWidgetBridge.snapshotProvider.load(context)
+} catch (ce: CancellationException) {
+    throw ce
+} catch (_: Throwable) {
+    WidgetSnapshot()
+}
+
 private val PARAM_MEAL_ID = ActionParameters.Key<String>("meal_id")
 private val PARAM_GOSTOU = ActionParameters.Key<Boolean>("gostou")
 private val PARAM_SHARE_TEXT = ActionParameters.Key<String>("share_text")
@@ -109,35 +127,34 @@ class BandecoGlanceWidget : GlanceAppWidget() {
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = runCatching { BandecoWidgetBridge.snapshotProvider.load(context) }
-            .getOrElse { WidgetSnapshot() }
+        val versaoInicial = BandecoWidgetBridge.version.value
+        val snapshotInicial = carregarSnapshotSeguro(context)
 
         provideContent {
-            val prefs = currentState<androidx.datastore.preferences.core.Preferences>()
-            val votoLocal = if (prefs[KEY_VOTO_MEAL_ID] == snapshot.mealId) {
-                prefs[KEY_VOTO_GOSTOU]
-            } else {
-                snapshot.meuVoto
+            val versao by BandecoWidgetBridge.version.collectAsState()
+            var snapshot by remember { mutableStateOf(snapshotInicial) }
+            LaunchedEffect(versao) {
+                if (versao != versaoInicial) {
+                    snapshot = carregarSnapshotSeguro(context)
+                }
             }
-            val efetivo = snapshot.copy(meuVoto = votoLocal)
-
-            val cores = if (efetivo.usarCoresDoSistema && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val cores = if (snapshot.usarCoresDoSistema && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 DynamicThemeColorProviders
             } else {
                 ColorProviders(BandecoLightColorScheme, BandecoDarkColorScheme)
             }
             GlanceTheme(colors = cores) {
                 val size = LocalSize.current
-                val palette = widgetPalette(efetivo.usarCoresDoSistema)
+                val palette = widgetPalette(snapshot.usarCoresDoSistema)
                 when {
                     size.height >= SIZE_4X3.height && size.width >= SIZE_4X3.width -> {
-                        WidgetExpandido4x3(efetivo, palette)
+                        WidgetExpandido4x3(snapshot, palette)
                     }
                     size.width >= SIZE_4X2.width -> {
-                        WidgetMedio4x2(efetivo, palette)
+                        WidgetMedio4x2(snapshot, palette)
                     }
                     else -> {
-                        WidgetCompacto2x2(efetivo, palette)
+                        WidgetCompacto2x2(snapshot, palette)
                     }
                 }
             }
@@ -164,11 +181,8 @@ class VotarWidgetCallback : ActionCallback {
         val mealId = parameters[PARAM_MEAL_ID] ?: return
         val gostou = parameters[PARAM_GOSTOU] ?: return
 
-        updateAppWidgetState(context, glanceId) { prefs ->
-            prefs[KEY_VOTO_MEAL_ID] = mealId
-            prefs[KEY_VOTO_GOSTOU] = gostou
-        }
         BandecoWidgetBridge.onVote?.invoke(context, mealId, gostou)
+        BandecoWidgetBridge.notifyDataChanged()
         BandecoGlanceWidget().update(context, glanceId)
     }
 }
@@ -187,20 +201,7 @@ class CompartilharWidgetCallback : ActionCallback {
         val chooser = Intent.createChooser(sendIntent, null).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(chooser)
-    }
-}
-
-class AbrirAppWidgetCallback : ActionCallback {
-    override suspend fun onAction(
-        context: Context,
-        glanceId: GlanceId,
-        parameters: ActionParameters,
-    ) {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            ?: return
-        context.startActivity(launchIntent)
+        runCatching { context.startActivity(chooser) }
     }
 }
 
@@ -263,7 +264,7 @@ private fun WidgetCompacto2x2(snapshot: WidgetSnapshot, palette: WidgetPalette) 
             .background(palette.background)
             .cornerRadius(22.dp)
             .padding(12.dp)
-            .clickable(actionRunCallback<AbrirAppWidgetCallback>()),
+            .clickable(actionStartActivity<MainActivity>()),
         verticalAlignment = Alignment.Top,
     ) {
         Row(
@@ -304,7 +305,7 @@ private fun WidgetMedio4x2(snapshot: WidgetSnapshot, palette: WidgetPalette) {
             .background(palette.background)
             .cornerRadius(22.dp)
             .padding(12.dp)
-            .clickable(actionRunCallback<AbrirAppWidgetCallback>()),
+            .clickable(actionStartActivity<MainActivity>()),
     ) {
         CabecalhoEditorial(snapshot = snapshot, palette = palette, mostrarSaldoENota = true)
 
@@ -340,7 +341,7 @@ private fun WidgetExpandido4x3(snapshot: WidgetSnapshot, palette: WidgetPalette)
             .background(palette.background)
             .cornerRadius(22.dp)
             .padding(12.dp)
-            .clickable(actionRunCallback<AbrirAppWidgetCallback>()),
+            .clickable(actionStartActivity<MainActivity>()),
     ) {
         CabecalhoEditorial(snapshot = snapshot, palette = palette, mostrarSaldoENota = true)
 

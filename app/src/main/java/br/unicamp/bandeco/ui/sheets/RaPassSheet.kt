@@ -15,15 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -47,12 +45,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.unicamp.bandeco.core.util.formatarSaldo
 import br.unicamp.bandeco.domain.model.CategoriaRefeicao
 import br.unicamp.bandeco.ui.home.RaPassUiState
+import br.unicamp.bandeco.ui.theme.BandecoIcons
 import br.unicamp.bandeco.ui.theme.BandecoShapes
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,7 +116,7 @@ fun RaPassSheetContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Cartão Universitário",
                     style = MaterialTheme.typography.titleLarge,
@@ -130,6 +130,8 @@ fun RaPassSheetContent(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.width(12.dp))
 
             FilledTonalButton(
                 onClick = onRefresh,
@@ -192,9 +194,9 @@ fun RaPassSheetContent(
                     IconButton(onClick = onToggleHideBalance) {
                         Icon(
                             imageVector = if (state.ocultarSaldo) {
-                                Icons.Outlined.VisibilityOff
+                                BandecoIcons.visibilityOffOutlined
                             } else {
-                                Icons.Outlined.Visibility
+                                BandecoIcons.visibilityOutlined
                             },
                             contentDescription = if (state.ocultarSaldo) "Mostrar saldo" else "Ocultar saldo",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -308,6 +310,8 @@ fun RaPassSheetContent(
         }
 
         // Switch M3 nativo de alerta de saldo baixo
+        val switchAtivo = state.categoria != CategoriaRefeicao.BOLSISTA
+        val marcado = state.alertaSaldoBaixo && switchAtivo
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = BandecoShapes.medium,
@@ -316,6 +320,12 @@ fun RaPassSheetContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .toggleable(
+                        value = marcado,
+                        enabled = switchAtivo,
+                        role = Role.Switch,
+                        onValueChange = onToggleLowBalanceAlert,
+                    )
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -338,9 +348,9 @@ fun RaPassSheetContent(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Switch(
-                    checked = state.alertaSaldoBaixo && state.categoria != CategoriaRefeicao.BOLSISTA,
-                    onCheckedChange = onToggleLowBalanceAlert,
-                    enabled = state.categoria != CategoriaRefeicao.BOLSISTA,
+                    checked = marcado,
+                    onCheckedChange = null,
+                    enabled = switchAtivo,
                 )
             }
         }
@@ -359,7 +369,7 @@ fun RaPassSheetContent(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Icon(
-                imageVector = Icons.Outlined.OpenInNew,
+                imageVector = BandecoIcons.openInNewOutlined,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
             )

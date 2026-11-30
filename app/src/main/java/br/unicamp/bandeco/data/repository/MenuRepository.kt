@@ -58,10 +58,15 @@ class MenuRepository @Inject constructor(
                     obs = CardapioParser.sanitizarObs(dto.obs),
                     atualizadoEm = agora,
                 )
+            }.distinctBy { it.data to it.tipo }
+
+            // Protege o cache local contra resposta vazia, payload degradado ou datas inválidas.
+            if (entidades.isEmpty() || entidades.none { it.pratoPrincipal.isNotBlank() }) {
+                return cacheOuIndisponivel()
             }
 
-            // Protege o cache local contra resposta vazia ou payload degradado (todos PRATO_PRINCIPAL vazios).
-            if (entidades.isEmpty() || entidades.none { it.pratoPrincipal.isNotBlank() }) {
+            val cardapio = montarCardapio(entidades, info, agora)
+            if (cardapio.dias.isEmpty()) {
                 return cacheOuIndisponivel()
             }
 
@@ -69,7 +74,7 @@ class MenuRepository @Inject constructor(
             if (infoNovo != null) {
                 dao.salvarInfo(InfoCardapioEntity(informacao = infoNovo, atualizadoEm = agora))
             }
-            MenuResult.Ok(montarCardapio(entidades, info, agora), deCache = false)
+            MenuResult.Ok(cardapio, deCache = false)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {

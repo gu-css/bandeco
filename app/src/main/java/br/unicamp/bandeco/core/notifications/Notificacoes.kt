@@ -53,8 +53,7 @@ object Notificacoes {
         textoCompleto: String,
         textoCompartilhar: String,
     ) {
-        if (!podeNotificar(context)) return
-        criarCanais(context)
+        if (!podeNotificar(context, CANAL_CARDAPIO)) return
 
         val shareIntent = Intent.createChooser(
             Intent(Intent.ACTION_SEND).apply {
@@ -87,9 +86,8 @@ object Notificacoes {
         context: Context,
         saldoFormatado: String,
         refeicoesRestantes: Int,
-    ) {
-        if (!podeNotificar(context)) return
-        criarCanais(context)
+    ): Boolean {
+        if (!podeNotificar(context, CANAL_SALDO)) return false
 
         val titulo = "Saldo baixo no cartão RA"
         val resumo = "$saldoFormatado · $refeicoesRestantes ref. restantes"
@@ -119,6 +117,7 @@ object Notificacoes {
         }
 
         disparar(context, ID_SALDO, builder.build())
+        return true
     }
 
     @SuppressLint("MissingPermission")
@@ -137,7 +136,7 @@ object Notificacoes {
         )
     }
 
-    private fun podeNotificar(context: Context): Boolean {
+    private fun podeNotificar(context: Context, channelId: String): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -145,6 +144,10 @@ object Notificacoes {
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) return false
         }
-        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        criarCanais(context)
+        val channel = context.getSystemService(NotificationManager::class.java)
+            ?.getNotificationChannel(channelId)
+        return channel?.importance != NotificationManager.IMPORTANCE_NONE
     }
 }

@@ -83,6 +83,23 @@ object RefeicaoTexto {
         return linhas
     }
 
+    /** Resumo curto para notificação colapsada, respeitando [conteudoExibicao]. */
+    fun resumoNotificacao(
+        tradicional: Refeicao?,
+        vegano: Refeicao?,
+        conteudoExibicao: ConteudoExibicao,
+    ): String? {
+        val prato = pares(tradicional, vegano, conteudoExibicao).firstOrNull()
+        val a = prato?.tradicional?.takeIf { it.isNotBlank() }
+        val b = prato?.vegano?.takeIf { it.isNotBlank() }
+        return when {
+            a != null && b != null && !itensIguais(a, b) ->
+                "${TextoCardapio.paraCaixaNormal(a)} · Vegano: ${TextoCardapio.paraCaixaNormal(b)}"
+            a != null || b != null -> TextoCardapio.paraCaixaNormal((a ?: b)!!)
+            else -> linhas(tradicional, vegano, conteudoExibicao).firstOrNull()
+        }
+    }
+
     /** Item secundário (guarnição, salada, sobremesa ou bebida). */
     sealed interface ItemAcompanhamento {
         data class Unico(val valor: String) : ItemAcompanhamento

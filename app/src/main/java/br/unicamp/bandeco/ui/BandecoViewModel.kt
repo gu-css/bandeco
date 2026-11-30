@@ -15,6 +15,7 @@ import br.unicamp.bandeco.core.update.GitHubReleaseUpdater
 import br.unicamp.bandeco.core.util.FORMATO_HORA
 import br.unicamp.bandeco.core.util.NivelLotacao
 import br.unicamp.bandeco.core.util.TextoCardapio
+import br.unicamp.bandeco.core.util.ZONA_UNICAMP
 import br.unicamp.bandeco.core.util.classificarLotacao
 import br.unicamp.bandeco.core.util.imagemCongelada
 import br.unicamp.bandeco.core.util.parseLastUpdate
@@ -32,6 +33,7 @@ import br.unicamp.bandeco.domain.menu.focarRefeicao
 import br.unicamp.bandeco.domain.model.Cartao
 import br.unicamp.bandeco.domain.model.CategoriaRefeicao
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
+import br.unicamp.bandeco.domain.model.MediaVoto
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
 import br.unicamp.bandeco.domain.model.ReleaseUpdate
 import br.unicamp.bandeco.domain.model.Restaurante
@@ -52,6 +54,7 @@ import br.unicamp.bandeco.ui.home.RestaurantQueueSummary
 import br.unicamp.bandeco.ui.settings.SettingsUiState
 import br.unicamp.bandeco.ui.widget.BandecoGlanceWidget
 import br.unicamp.bandeco.ui.widget.BandecoGlanceWidgetReceiver
+import br.unicamp.bandeco.ui.widget.BandecoWidgetBridge
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.DayOfWeek
@@ -62,6 +65,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -69,7 +73,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -92,12 +97,13 @@ class BandecoViewModel @Inject constructor(
     private var cartaoAtualizadoEm: Long? = null
     private var configAtual: Configuracoes = Configuracoes()
     private var precosRemotos: Map<CategoriaRefeicao, Double> = emptyMap()
+    private var bannerAvisoAtual: String? = null
+    private var bannerUpdateDispensado: Boolean = false
+    private var mediaJob: Job? = null
+    private var detalhesFilaJob: Job? = null
 
-    private val _configPronta = MutableStateFlow(false)
-    val configPronta: StateFlow<Boolean> = _configPronta.asStateFlow()
-
-    val configuracoes: StateFlow<Configuracoes> = configuracoesRepository.configuracoes
-        .stateIn(viewModelScope, SharingStarted.Eagerly, Configuracoes())
+    val configuracoes: StateFlow<Configuracoes?> = configuracoesRepository.configuracoes
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _homeState = MutableStateFlow(HomeUiState(isLoading = true))
     val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
@@ -114,29 +120,26 @@ class BandecoViewModel @Inject constructor(
     private val _cartaoConectado = MutableStateFlow(false)
     val cartaoConectado: StateFlow<Boolean> = _cartaoConectado.asStateFlow()
 
-    val settingsState: StateFlow<SettingsUiState> = configuracoes
-        .map { cfg ->
-            SettingsUiState(
-                dieta = cfg.conteudoExibicao,
-                categoria = cfg.categoriaRefeicao,
-                tema = cfg.tema,
-                avisosAlergia = cfg.mostrarAlergias,
-                barraAvaliacao = cfg.avaliarRefeicoes,
-                coresPapelDeParede = cfg.usarCoresDoSistema,
-                avisoAlmocoAtivo = cfg.notificarAlmoco,
-                horarioAlmoco = parseHorario(cfg.horaAlmoco, LocalTime.of(10, 0)),
-                avisoJantarAtivo = cfg.notificarJanta,
-                horarioJantar = parseHorario(cfg.horaJanta, LocalTime.of(17, 0)),
-                atualizacaoDisponivelTag = _releaseUpdate.value?.tagName,
-            )
-        }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsUiState())
+    val settingsState: StateFlow<SettingsUiState> = combine(configuracoes.filterNotNull(), _releaseUpdate) { cfg, update ->
+        SettingsUiState(
+            dieta = cfg.conteudoExibicao,
+            categoria = cfg.categoriaRefeicao,
+            tema = cfg.tema,
+            avisosAlergia = cfg.mostrarAlergias,
+            barraAvaliacao = cfg.avaliarRefeicoes,
+            coresPapelDeParede = cfg.usarCoresDoSistema,
+            avisoAlmocoAtivo = cfg.notificarAlmoco,
+            horarioAlmoco = parseHorario(cfg.horaAlmoco, LocalTime.of(10, 0)),
+            avisoJantarAtivo = cfg.notificarJanta,
+            horarioJantar = parseHorario(cfg.horaJanta, LocalTime.of(17, 0)),
+            atualizacaoDisponivelTag = update?.tagName,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsUiState())
 
     init {
         viewModelScope.launch {
-            configuracoesRepository.configuracoes.collect { cfg ->
+            configuracoes.filterNotNull().collect { cfg ->
                 configAtual = cfg
-                _configPronta.value = true
                 reconstruirEstadoHome()
             }
         }
@@ -153,9 +156,15 @@ class BandecoViewModel @Inject constructor(
     private suspend fun carregarInicial() {
         val temCredencial = cardRepository.temCredencial()
         _cartaoConectado.value = temCredencial
-        cardRepository.saldoEmCache()?.let { (cartao, em) ->
-            cartaoAtual = cartao
-            cartaoAtualizadoEm = em
+        if (temCredencial) {
+            cardRepository.saldoEmCache()?.let { (cartao, em) ->
+                cartaoAtual = cartao
+                cartaoAtualizadoEm = em
+            }
+        } else {
+            cartaoAtual = null
+            cartaoAtualizadoEm = null
+            cardRepository.sair()
         }
 
         menuRepository.carregarCache()?.let { cache ->
@@ -164,66 +173,76 @@ class BandecoViewModel @Inject constructor(
             reconstruirEstadoHome()
         }
 
-        atualizarCardapio(silencioso = cardapioAtual != null)
-        atualizarFilasResumo()
-        if (temCredencial) {
-            atualizarSaldo(silencioso = cartaoAtual != null)
+        coroutineScope {
+            launch { atualizarCardapio(silencioso = cardapioAtual != null) }
+            launch { atualizarFilasResumo() }
+            if (temCredencial) {
+                launch { atualizarSaldo(silencioso = cartaoAtual != null) }
+            }
         }
     }
 
     fun onRefresh() {
         viewModelScope.launch {
             _homeState.update { it.copy(isRefreshing = true) }
-            atualizarCardapio(silencioso = true)
-            atualizarFilasResumo()
-            if (_cartaoConectado.value) atualizarSaldo(silencioso = true)
-            _homeState.update { it.copy(isRefreshing = false) }
+            try {
+                coroutineScope {
+                    launch { atualizarCardapio(silencioso = true) }
+                    launch { atualizarFilasResumo() }
+                    if (_cartaoConectado.value) {
+                        launch { atualizarSaldo(silencioso = true) }
+                    }
+                }
+            } finally {
+                _homeState.update { it.copy(isRefreshing = false) }
+            }
         }
     }
 
     fun onSelectDay(data: LocalDate) {
-        _homeState.update { it.copy(dataSelecionada = data) }
+        _homeState.update { it.copy(dataSelecionada = data, votoResumo = null) }
         reconstruirEstadoHome()
         carregarMediaDaRefeicaoAtual()
     }
 
     fun onSelectPeriodo(periodo: PeriodoRefeicao) {
-        _homeState.update { it.copy(periodoSelecionado = periodo) }
+        _homeState.update { it.copy(periodoSelecionado = periodo, votoResumo = null) }
         reconstruirEstadoHome()
         carregarMediaDaRefeicaoAtual()
     }
 
     fun onVote(gostou: Boolean) {
-        val state = _homeState.value
-        val mealId = VotoJanela.mealId(state.dataSelecionada, state.periodoSelecionado)
-        viewModelScope.launch {
-            val otimista = ratingRepository.votarLocal(mealId, gostou)
-            _homeState.update { it.copy(votoResumo = otimista) }
-            val remoto = ratingRepository.enviarVotoRemoto(mealId, gostou)
-            remoto.getOrNull()?.let { confirmado ->
-                _homeState.update { it.copy(votoResumo = confirmado) }
-            }
-            if (remoto.isFailure) {
-                VotoSyncWorker.enfileirar(appContext, mealId)
-            }
-            runCatching { BandecoGlanceWidget().updateAll(appContext) }
-        }
+        executarAcaoVoto(
+            acaoLocal = { mealId -> ratingRepository.votarLocal(mealId, gostou) },
+            acaoRemota = { mealId -> ratingRepository.enviarVotoRemoto(mealId, gostou) },
+        )
     }
 
     fun onUndoVote() {
+        executarAcaoVoto(
+            acaoLocal = ratingRepository::desfazerLocal,
+            acaoRemota = ratingRepository::removerVotoRemoto,
+        )
+    }
+
+    private fun executarAcaoVoto(
+        acaoLocal: suspend (String) -> MediaVoto?,
+        acaoRemota: suspend (String) -> Result<MediaVoto?>,
+    ) {
         val state = _homeState.value
         val mealId = VotoJanela.mealId(state.dataSelecionada, state.periodoSelecionado)
+        mediaJob?.cancel()
         viewModelScope.launch {
-            val otimista = ratingRepository.desfazerLocal(mealId)
-            _homeState.update { it.copy(votoResumo = otimista) }
-            val remoto = ratingRepository.removerVotoRemoto(mealId)
+            val otimista = acaoLocal(mealId)
+            atualizarVotoSeMesmaRefeicao(mealId, otimista)
+            val remoto = acaoRemota(mealId)
             remoto.getOrNull()?.let { confirmado ->
-                _homeState.update { it.copy(votoResumo = confirmado) }
+                atualizarVotoSeMesmaRefeicao(mealId, confirmado)
             }
             if (remoto.isFailure) {
                 VotoSyncWorker.enfileirar(appContext, mealId)
             }
-            runCatching { BandecoGlanceWidget().updateAll(appContext) }
+            atualizarWidgets()
         }
     }
 
@@ -235,6 +254,7 @@ class BandecoViewModel @Inject constructor(
                 queueSheetState = it.queueSheetState.copy(
                     selectedRestaurante = restaurante,
                     selectedRuCameraIndex = 0,
+                    curva = null,
                 ),
             )
         }
@@ -249,22 +269,48 @@ class BandecoViewModel @Inject constructor(
     }
 
     fun onRefreshQueues() {
+        detalhesFilaJob?.cancel()
         viewModelScope.launch {
             _homeState.update {
                 it.copy(queueSheetState = it.queueSheetState.copy(isRefreshing = true))
             }
-            atualizarFilasResumo()
-            val sheet = _homeState.value.queueSheetState
-            carregarDetalhesFila(sheet.selectedRestaurante, sheet.selectedRuCameraIndex)
-            _homeState.update {
-                it.copy(queueSheetState = it.queueSheetState.copy(isRefreshing = false))
+            try {
+                coroutineScope {
+                    launch { atualizarFilasResumo(forcarCameras = true) }
+                    val sheet = _homeState.value.queueSheetState
+                    launch { fetchDetalhesFila(sheet.selectedRestaurante, sheet.selectedRuCameraIndex) }
+                }
+            } finally {
+                _homeState.update {
+                    it.copy(queueSheetState = it.queueSheetState.copy(isRefreshing = false))
+                }
             }
         }
     }
 
-    private suspend fun atualizarFilasResumo() = coroutineScope {
-        val abertosHoje = cardapioAtual?.dias?.firstOrNull { it.data == LocalDate.now() }?.restaurantesAbertos
-            ?: Restaurante.entries.toSet()
+    private fun estaNaJanelaDeFilas(): Boolean {
+        val hoje = LocalDate.now(ZONA_UNICAMP)
+        val agora = LocalTime.now(ZONA_UNICAMP)
+        val noAlmoco = !agora.isBefore(LocalTime.of(10, 0)) && !agora.isAfter(LocalTime.of(14, 30))
+        if (noAlmoco) return true
+        val noJantar = !agora.isBefore(LocalTime.of(17, 0)) && !agora.isAfter(LocalTime.of(20, 15))
+        if (!noJantar) return false
+        if (hoje.dayOfWeek != DayOfWeek.SUNDAY) return true
+        val diaHoje = cardapioAtual?.dias?.firstOrNull { it.data == hoje }
+        return diaHoje?.refeicoes.orEmpty().any {
+            it.tipo.periodo == PeriodoRefeicao.JANTAR && it.pratoPrincipal.isNotBlank()
+        }
+    }
+
+    private suspend fun atualizarFilasResumo(forcarCameras: Boolean = false) = coroutineScope {
+        val hojeData = LocalDate.now(ZONA_UNICAMP)
+        val diaHoje = cardapioAtual?.dias?.firstOrNull { it.data == hojeData }
+        val abertosBase = diaHoje?.restaurantesAbertos ?: Restaurante.entries.toSet()
+        val domingoSemJantarAgora = hojeData.dayOfWeek == DayOfWeek.SUNDAY &&
+            !LocalTime.now(ZONA_UNICAMP).isBefore(LocalTime.of(14, 30)) &&
+            diaHoje?.refeicoes.orEmpty().none { it.tipo.periodo == PeriodoRefeicao.JANTAR && it.pratoPrincipal.isNotBlank() }
+        val emJanelaAtiva = forcarCameras || estaNaJanelaDeFilas()
+        val abertosHoje = if (domingoSemJantarAgora || !emJanelaAtiva) emptySet() else abertosBase
 
         val resultados = Restaurante.entries.map { rest ->
             async {
@@ -303,7 +349,7 @@ class BandecoViewModel @Inject constructor(
         _homeState.update { current ->
             current.copy(
                 filasResumo = resultados,
-                fimDeSemanaSomenteRs = abertosHoje == setOf(Restaurante.RS),
+                fimDeSemanaSomenteRs = abertosBase == setOf(Restaurante.RS),
                 queueSheetState = current.queueSheetState.copy(
                     restaurants = cards,
                     horariosTabela = horariosTabela,
@@ -318,52 +364,62 @@ class BandecoViewModel @Inject constructor(
     }
 
     private fun carregarDetalhesFila(restaurante: Restaurante, cameraIndex: Int) {
-        viewModelScope.launch {
-            _homeState.update {
-                it.copy(
-                    queueSheetState = it.queueSheetState.copy(
-                        camera = it.queueSheetState.camera.copy(isLoading = true, hasError = false),
-                    ),
-                )
-            }
+        detalhesFilaJob?.cancel()
+        detalhesFilaJob = viewModelScope.launch {
+            fetchDetalhesFila(restaurante, cameraIndex)
+        }
+    }
 
-            val cams = Camera.doRestaurante(restaurante)
-            val camId = cams.getOrElse(cameraIndex) { cams.first() }.id
-            val diaSemana = LocalDate.now().dayOfWeek.value
+    private suspend fun fetchDetalhesFila(restaurante: Restaurante, cameraIndex: Int) = coroutineScope {
+        _homeState.update {
+            it.copy(
+                queueSheetState = it.queueSheetState.copy(
+                    camera = it.queueSheetState.camera.copy(isLoading = true, hasError = false),
+                ),
+            )
+        }
 
-            val cameraDeferred = async { cameraRepository.carregar(camId) }
-            val curvaDeferred = async { cameraRepository.carregarCurva(restaurante, diaSemana) }
+        val cams = Camera.doRestaurante(restaurante)
+        val camId = cams.getOrElse(cameraIndex) { cams.first() }.id
+        val diaSemana = LocalDate.now(ZONA_UNICAMP).dayOfWeek.value
 
-            val cameraRes = cameraDeferred.await()
-            val curva = curvaDeferred.await()
+        val cameraDeferred = async { cameraRepository.carregar(camId) }
+        val curvaDeferred = async { cameraRepository.carregarCurva(restaurante, diaSemana) }
 
-            val snapshot = when (cameraRes) {
-                is CameraResult.Ok -> {
-                    val cam = cameraRes.camera
-                    val horaLabel = parseLastUpdate(cam.atualizadoEm)?.toLocalTime()?.format(FORMATO_HORA)
-                    CameraSnapshotUi(
-                        pessoas = cam.numeroDePessoas,
-                        nivel = mapearLotacao(cam.numeroDePessoas),
-                        imageJpgBytes = cam.imagemJpeg,
-                        lastUpdateLabel = horaLabel,
-                        isStale = imagemCongelada(cam.atualizadoEm),
-                        isLoading = false,
-                        hasError = false,
-                    )
-                }
-                CameraResult.Falha -> CameraSnapshotUi(
+        val cameraRes = cameraDeferred.await()
+        val curva = curvaDeferred.await()
+
+        val snapshot = when (cameraRes) {
+            is CameraResult.Ok -> {
+                val cam = cameraRes.camera
+                val horaLabel = parseLastUpdate(cam.atualizadoEm)?.toLocalTime()?.format(FORMATO_HORA)
+                CameraSnapshotUi(
+                    pessoas = cam.numeroDePessoas,
+                    nivel = mapearLotacao(cam.numeroDePessoas),
+                    imageJpgBytes = cam.imagemJpeg,
+                    lastUpdateLabel = horaLabel,
+                    isStale = imagemCongelada(cam.atualizadoEm),
                     isLoading = false,
-                    hasError = true,
+                    hasError = false,
                 )
             }
+            CameraResult.Falha -> CameraSnapshotUi(
+                isLoading = false,
+                hasError = true,
+            )
+        }
 
-            _homeState.update {
+        _homeState.update {
+            val atual = it.queueSheetState
+            if (atual.selectedRestaurante == restaurante && atual.selectedRuCameraIndex == cameraIndex) {
                 it.copy(
-                    queueSheetState = it.queueSheetState.copy(
+                    queueSheetState = atual.copy(
                         camera = snapshot,
-                        curva = curva ?: it.queueSheetState.curva,
+                        curva = curva,
                     ),
                 )
+            } else {
+                it
             }
         }
     }
@@ -399,7 +455,7 @@ class BandecoViewModel @Inject constructor(
                     _cartaoConectado.value = true
                     _homeState.update { it.copy(raLoginState = RaLoginUiState()) }
                     reconstruirEstadoHome()
-                    runCatching { BandecoGlanceWidget().updateAll(appContext) }
+                    atualizarWidgets()
                     onSuccess?.invoke()
                 }
                 is SaldoResult.Erro -> {
@@ -427,7 +483,7 @@ class BandecoViewModel @Inject constructor(
             cartaoAtualizadoEm = null
             _cartaoConectado.value = false
             reconstruirEstadoHome()
-            runCatching { BandecoGlanceWidget().updateAll(appContext) }
+            atualizarWidgets()
         }
     }
 
@@ -443,14 +499,14 @@ class BandecoViewModel @Inject constructor(
     fun onSelectDieta(dieta: ConteudoExibicao) {
         viewModelScope.launch {
             configuracoesRepository.definirConteudoExibicao(dieta)
-            runCatching { BandecoGlanceWidget().updateAll(appContext) }
+            atualizarWidgets()
         }
     }
 
     fun onSelectCategoria(categoria: CategoriaRefeicao) {
         viewModelScope.launch {
             configuracoesRepository.definirCategoriaRefeicao(categoria)
-            runCatching { BandecoGlanceWidget().updateAll(appContext) }
+            atualizarWidgets()
         }
     }
 
@@ -465,21 +521,21 @@ class BandecoViewModel @Inject constructor(
     fun onToggleBarraAvaliacao(ativo: Boolean) {
         viewModelScope.launch {
             configuracoesRepository.definirAvaliarRefeicoes(ativo)
-            runCatching { BandecoGlanceWidget().updateAll(appContext) }
+            atualizarWidgets()
         }
     }
 
     fun onToggleCoresPapelDeParede(usar: Boolean) {
         viewModelScope.launch {
             configuracoesRepository.definirUsarCoresDoSistema(usar)
-            runCatching { BandecoGlanceWidget().updateAll(appContext) }
+            atualizarWidgets()
         }
     }
 
     fun onToggleHideBalance() {
         viewModelScope.launch {
             configuracoesRepository.definirOcultarSaldo(!configAtual.ocultarSaldo)
-            runCatching { BandecoGlanceWidget().updateAll(appContext) }
+            atualizarWidgets()
         }
     }
 
@@ -490,7 +546,7 @@ class BandecoViewModel @Inject constructor(
     fun onToggleAvisoAlmoco(ativo: Boolean) {
         viewModelScope.launch {
             configuracoesRepository.definirNotificarAlmoco(ativo)
-            BandecoApplication.agendarNotificacao(appContext, PeriodoRefeicao.ALMOCO, ativo, configAtual.horaAlmoco)
+            agendarNotificacaoAtualizada(PeriodoRefeicao.ALMOCO)
         }
     }
 
@@ -498,16 +554,14 @@ class BandecoViewModel @Inject constructor(
         val texto = horario.format(FORMATO_HORA)
         viewModelScope.launch {
             configuracoesRepository.definirHoraAlmoco(texto)
-            if (configAtual.notificarAlmoco) {
-                BandecoApplication.agendarNotificacao(appContext, PeriodoRefeicao.ALMOCO, true, texto)
-            }
+            agendarNotificacaoAtualizada(PeriodoRefeicao.ALMOCO)
         }
     }
 
     fun onToggleAvisoJantar(ativo: Boolean) {
         viewModelScope.launch {
             configuracoesRepository.definirNotificarJanta(ativo)
-            BandecoApplication.agendarNotificacao(appContext, PeriodoRefeicao.JANTAR, ativo, configAtual.horaJanta)
+            agendarNotificacaoAtualizada(PeriodoRefeicao.JANTAR)
         }
     }
 
@@ -515,10 +569,18 @@ class BandecoViewModel @Inject constructor(
         val texto = horario.format(FORMATO_HORA)
         viewModelScope.launch {
             configuracoesRepository.definirHoraJanta(texto)
-            if (configAtual.notificarJanta) {
-                BandecoApplication.agendarNotificacao(appContext, PeriodoRefeicao.JANTAR, true, texto)
-            }
+            agendarNotificacaoAtualizada(PeriodoRefeicao.JANTAR)
         }
+    }
+
+    private suspend fun agendarNotificacaoAtualizada(periodo: PeriodoRefeicao) {
+        val cfg = configuracoesRepository.atuais()
+        val (ativo, hora) = if (periodo == PeriodoRefeicao.ALMOCO) {
+            cfg.notificarAlmoco to cfg.horaAlmoco
+        } else {
+            cfg.notificarJanta to cfg.horaJanta
+        }
+        BandecoApplication.agendarNotificacao(appContext, periodo, ativo, hora)
     }
 
     fun onRequestPinWidget() {
@@ -539,7 +601,14 @@ class BandecoViewModel @Inject constructor(
     }
 
     fun onDownloadAndInstall(release: ReleaseUpdate) {
-        runCatching { releaseUpdater.downloadAndInstall(appContext, release) }
+        viewModelScope.launch {
+            runCatching { releaseUpdater.downloadAndInstall(appContext, release) }
+        }
+    }
+
+    fun onDismissUpdateBanner() {
+        bannerUpdateDispensado = true
+        reconstruirEstadoHome()
     }
 
     // ---- Helpers internos ----
@@ -554,7 +623,7 @@ class BandecoViewModel @Inject constructor(
                 _homeState.update { it.copy(isLoading = false, mensagemErro = null) }
                 reconstruirEstadoHome()
                 carregarMediaDaRefeicaoAtual()
-                runCatching { BandecoGlanceWidget().updateAll(appContext) }
+                atualizarWidgets()
             }
             MenuResult.Indisponivel -> {
                 _homeState.update {
@@ -578,7 +647,7 @@ class BandecoViewModel @Inject constructor(
                 _cartaoConectado.value = true
                 _homeState.update { it.copy(raPassState = it.raPassState.copy(isRefreshing = false, erroAtualizacao = null)) }
                 reconstruirEstadoHome()
-                runCatching { BandecoGlanceWidget().updateAll(appContext) }
+                atualizarWidgets()
             }
             is SaldoResult.Erro -> {
                 _homeState.update {
@@ -591,8 +660,13 @@ class BandecoViewModel @Inject constructor(
                 }
             }
             SaldoResult.SemCredencial -> {
+                cartaoAtual = null
+                cartaoAtualizadoEm = null
                 _cartaoConectado.value = false
+                cardRepository.sair()
                 _homeState.update { it.copy(raPassState = it.raPassState.copy(isRefreshing = false)) }
+                reconstruirEstadoHome()
+                atualizarWidgets()
             }
         }
     }
@@ -606,13 +680,21 @@ class BandecoViewModel @Inject constructor(
         )
         if (encontrada != null) {
             _releaseUpdate.value = encontrada
+            bannerUpdateDispensado = false
+            reconstruirEstadoHome()
         }
         _checandoUpdate.value = false
     }
 
     private fun selecionarFocoInicial(cardapio: Cardapio) {
-        val foco = focarRefeicao(cardapio.dias, cardapio.horariosPorRestaurante)
-        val dataAlvo = foco?.data ?: cardapio.dias.firstOrNull()?.data ?: LocalDate.now()
+        val hoje = LocalDate.now(ZONA_UNICAMP)
+        val foco = focarRefeicao(
+            dias = cardapio.dias,
+            horariosPorRestaurante = cardapio.horariosPorRestaurante,
+            dataAtual = hoje,
+            horaAtual = LocalTime.now(ZONA_UNICAMP),
+        )
+        val dataAlvo = foco?.data ?: cardapio.dias.firstOrNull()?.data ?: hoje
         val periodoAlvo = foco?.periodo ?: PeriodoRefeicao.ALMOCO
         _homeState.update {
             it.copy(
@@ -625,17 +707,33 @@ class BandecoViewModel @Inject constructor(
     private fun carregarMediaDaRefeicaoAtual() {
         val state = _homeState.value
         val mealId = VotoJanela.mealId(state.dataSelecionada, state.periodoSelecionado)
-        viewModelScope.launch {
+        mediaJob?.cancel()
+        mediaJob = viewModelScope.launch {
             val media = ratingRepository.media(mealId)
-            _homeState.update { it.copy(votoResumo = media) }
+            atualizarVotoSeMesmaRefeicao(mealId, media)
         }
+    }
+
+    private fun atualizarVotoSeMesmaRefeicao(mealId: String, resumo: MediaVoto?) {
+        _homeState.update { atual ->
+            if (VotoJanela.mealId(atual.dataSelecionada, atual.periodoSelecionado) == mealId) {
+                atual.copy(votoResumo = resumo)
+            } else {
+                atual
+            }
+        }
+    }
+
+    private suspend fun atualizarWidgets() {
+        BandecoWidgetBridge.notifyDataChanged()
+        runCatching { BandecoGlanceWidget().updateAll(appContext) }
     }
 
     private fun reconstruirEstadoHome() {
         val cardapio = cardapioAtual
         val cfg = configAtual
         val state = _homeState.value
-        val hoje = LocalDate.now()
+        val hoje = LocalDate.now(ZONA_UNICAMP)
 
         val diasChips = cardapio?.dias.orEmpty().map { dia ->
             DayChipUi(
@@ -669,7 +767,7 @@ class BandecoViewModel @Inject constructor(
             .distinct()
 
         val janelaAtiva = if (cardapio != null && diaSel != null && diaSel.data == hoje) {
-            VotoJanela.janelaAtiva(LocalTime.now(), diaSel, cardapio.horariosPorRestaurante)
+            VotoJanela.janelaAtiva(LocalTime.now(ZONA_UNICAMP), diaSel, cardapio.horariosPorRestaurante)
         } else {
             null
         }
@@ -710,6 +808,8 @@ class BandecoViewModel @Inject constructor(
                 conteudoExibicao = cfg.conteudoExibicao,
                 mostrarAlergias = cfg.mostrarAlergias,
                 mostrarAvaliacao = cfg.avaliarRefeicoes,
+                bannerAviso = bannerAvisoAtual,
+                atualizacaoDisponivel = _releaseUpdate.value.takeUnless { bannerUpdateDispensado },
                 horariosPeriodo = horarios,
                 jantarNaoServido = jantarNaoServido,
                 jantarNaoDivulgado = jantarNaoDivulgado,
@@ -724,14 +824,18 @@ class BandecoViewModel @Inject constructor(
 
     private fun montarTabelaHorarios(): List<QueueHoursRowUi> {
         val cardapio = cardapioAtual ?: return emptyList()
-        val hoje = cardapio.dias.firstOrNull { it.data == LocalDate.now() }
+        val hojeData = LocalDate.now(ZONA_UNICAMP)
+        val hoje = cardapio.dias.firstOrNull { it.data == hojeData }
         val abertos = hoje?.restaurantesAbertos ?: Restaurante.entries.toSet()
+        val temJantar = hoje?.refeicoes?.any {
+            it.tipo.periodo == PeriodoRefeicao.JANTAR && it.pratoPrincipal.isNotBlank()
+        } ?: (hojeData.dayOfWeek != DayOfWeek.SUNDAY)
         return Restaurante.entries.map { rest ->
             val mapa = cardapio.horariosPorRestaurante[rest].orEmpty()
             QueueHoursRowUi(
                 restaurante = rest,
                 almoco = hoje?.horariosDoObs?.get(PeriodoRefeicao.ALMOCO) ?: mapa[PeriodoRefeicao.ALMOCO] ?: "—",
-                jantar = hoje?.horariosDoObs?.get(PeriodoRefeicao.JANTAR) ?: mapa[PeriodoRefeicao.JANTAR] ?: "—",
+                jantar = if (!temJantar) "—" else hoje?.horariosDoObs?.get(PeriodoRefeicao.JANTAR) ?: mapa[PeriodoRefeicao.JANTAR] ?: "—",
                 fechadoHoje = rest !in abertos,
             )
         }
@@ -743,8 +847,10 @@ class BandecoViewModel @Inject constructor(
                 configuracoesRepository.precoRemoto(cat)?.let { put(cat, it) }
             }
         }
-        if (mapa != precosRemotos) {
+        val banner = configuracoesRepository.bannerAvisoRemoto()?.takeIf { it.isNotBlank() }
+        if (mapa != precosRemotos || banner != bannerAvisoAtual) {
             precosRemotos = mapa
+            bannerAvisoAtual = banner
             reconstruirEstadoHome()
         }
     }

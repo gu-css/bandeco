@@ -16,6 +16,8 @@ class SaldoAvisoPolicyTest {
         assertEquals(1, SaldoAvisoPolicy.refeicoesRestantes(3.0, preco))
         assertEquals(0, SaldoAvisoPolicy.refeicoesRestantes(2.99, preco))
         assertEquals(0, SaldoAvisoPolicy.refeicoesRestantes(0.0, preco))
+        assertEquals(3, SaldoAvisoPolicy.refeicoesRestantes(14.70, 4.90))
+        assertEquals(3, SaldoAvisoPolicy.refeicoesRestantes(9.0, 3.0))
     }
 
     @Test

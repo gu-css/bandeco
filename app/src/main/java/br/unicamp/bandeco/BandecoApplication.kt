@@ -3,11 +3,13 @@ package br.unicamp.bandeco
 import android.app.Application
 import android.content.Context
 import androidx.glance.appwidget.updateAll
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import br.unicamp.bandeco.core.notifications.Notificacoes
 import br.unicamp.bandeco.core.util.FORMATO_HORA
 import br.unicamp.bandeco.core.util.RefeicaoTexto
 import br.unicamp.bandeco.core.util.TextoCardapio
+import br.unicamp.bandeco.core.util.ZONA_UNICAMP
 import br.unicamp.bandeco.core.util.formatarSaldo
 import br.unicamp.bandeco.data.repository.MenuResult
 import br.unicamp.bandeco.data.repository.SaldoResult
@@ -57,8 +59,20 @@ class BandecoApplication : Application() {
             val prefs = entryPoint.configuracoesRepository()
             prefs.limparVotosAntigos()
             val cfg = prefs.atuais()
-            agendarNotificacao(this@BandecoApplication, PeriodoRefeicao.ALMOCO, cfg.notificarAlmoco, cfg.horaAlmoco)
-            agendarNotificacao(this@BandecoApplication, PeriodoRefeicao.JANTAR, cfg.notificarJanta, cfg.horaJanta)
+            agendarNotificacao(
+                context = this@BandecoApplication,
+                periodo = PeriodoRefeicao.ALMOCO,
+                ativo = cfg.notificarAlmoco,
+                horaTexto = cfg.horaAlmoco,
+                substituir = false,
+            )
+            agendarNotificacao(
+                context = this@BandecoApplication,
+                periodo = PeriodoRefeicao.JANTAR,
+                ativo = cfg.notificarJanta,
+                horaTexto = cfg.horaJanta,
+                substituir = false,
+            )
         }
     }
 
@@ -71,8 +85,8 @@ class BandecoApplication : Application() {
 
             val cfg = prefs.atuais()
             val cardapio = menuRepo.carregarCache()
-            val hoje = LocalDate.now()
-            val agora = LocalTime.now()
+            val hoje = LocalDate.now(ZONA_UNICAMP)
+            val agora = LocalTime.now(ZONA_UNICAMP)
             val foco = cardapio?.let { focarRefeicao(it.dias, it.horariosPorRestaurante, hoje, agora) }
 
             val periodo = foco?.periodo ?: PeriodoRefeicao.ALMOCO
@@ -138,7 +152,7 @@ class BandecoApplication : Application() {
             val janelaAberta = cfg.avaliarRefeicoes &&
                 dataFoco == hoje &&
                 cardapio != null &&
-                VotoJanela.abertaAgora(agora, diaFoco, cardapio.horariosPorRestaurante)
+                VotoJanela.janelaAtiva(agora, diaFoco, cardapio.horariosPorRestaurante)?.periodo == periodo
 
             WidgetSnapshot(
                 mealId = mealId,
@@ -166,48 +180,66 @@ class BandecoApplication : Application() {
             if (envio.isFailure) {
                 VotoSyncWorker.enfileirar(context, mealId)
             }
+            BandecoWidgetBridge.notifyDataChanged()
         }
     }
 
     private fun configurarNotificacoesEWorkers(entryPoint: AppEntryPoint) {
-        MenuNotifierWorker.handler = MenuNotifierHandler { context, periodo ->
+        MenuNotifierWorker.handler = MenuNotifierHandler { context, periodo, attempt ->
             val prefs = entryPoint.configuracoesRepository()
             val cfg = prefs.atuais()
             val ativo = if (periodo == PeriodoRefeicao.ALMOCO) cfg.notificarAlmoco else cfg.notificarJanta
             if (!ativo) return@MenuNotifierHandler ListenableWorker.Result.success()
 
+            val horaTexto = if (periodo == PeriodoRefeicao.ALMOCO) cfg.horaAlmoco else cfg.horaJanta
             val resultado = entryPoint.menuRepository().carregar()
+            val hoje = LocalDate.now(ZONA_UNICAMP)
             val cardapio = (resultado as? MenuResult.Ok)?.cardapio
-                ?: return@MenuNotifierHandler ListenableWorker.Result.success()
+            val dia = cardapio?.dias?.firstOrNull { it.data == hoje }
 
-            val hoje = LocalDate.now()
-            val dia = cardapio.dias.firstOrNull { it.data == hoje }
-                ?: return@MenuNotifierHandler ListenableWorker.Result.success()
+            val falhaTransitoria = resultado is MenuResult.Indisponivel ||
+                (resultado is MenuResult.Ok && resultado.deCache && dia == null)
+            val fimPeriodo = if (periodo == PeriodoRefeicao.ALMOCO) LocalTime.of(14, 0) else LocalTime.of(19, 45)
+            if (falhaTransitoria && attempt < 3 && LocalTime.now(ZONA_UNICAMP).isBefore(fimPeriodo)) {
+                return@MenuNotifierHandler ListenableWorker.Result.retry()
+            }
 
-            val trad = dia.refeicoes.firstOrNull { it.tipo.periodo == periodo && !it.tipo.vegano }
-            val veg = dia.refeicoes.firstOrNull { it.tipo.periodo == periodo && it.tipo.vegano }
-            if (trad == null && veg == null) return@MenuNotifierHandler ListenableWorker.Result.success()
+            if (cardapio != null && dia != null) {
+                val trad = dia.refeicoes.firstOrNull { it.tipo.periodo == periodo && !it.tipo.vegano }
+                val veg = dia.refeicoes.firstOrNull { it.tipo.periodo == periodo && it.tipo.vegano }
+                val linhas = RefeicaoTexto.linhas(trad, veg, cfg.conteudoExibicao)
+                val resumo = RefeicaoTexto.resumoNotificacao(trad, veg, cfg.conteudoExibicao)
+                if (linhas.isNotEmpty() && !resumo.isNullOrBlank()) {
+                    val horarios = horariosDoPeriodo(dia, cardapio.horariosPorRestaurante, periodo)
+                    val textoCompartilhar = ShareCardapioHelper.formatarCardapioParaCompartilhar(
+                        data = hoje,
+                        periodo = periodo,
+                        tradicional = trad,
+                        vegano = veg,
+                        conteudoExibicao = cfg.conteudoExibicao,
+                        horarios = horarios,
+                    )
 
-            val linhas = RefeicaoTexto.linhas(trad, veg, cfg.conteudoExibicao)
-            val resumo = TextoCardapio.paraCaixaNormal(trad?.pratoPrincipal ?: veg?.pratoPrincipal)
-            val horarios = horariosDoPeriodo(dia, cardapio.horariosPorRestaurante, periodo)
-            val textoCompartilhar = ShareCardapioHelper.formatarCardapioParaCompartilhar(
-                data = hoje,
-                periodo = periodo,
-                tradicional = trad,
-                vegano = veg,
-                conteudoExibicao = cfg.conteudoExibicao,
-                horarios = horarios,
-            )
+                    Notificacoes.notificarCardapio(
+                        context = context,
+                        titulo = "${periodo.label} de hoje no bandeco.",
+                        resumoLinha = resumo,
+                        textoCompleto = linhas.joinToString("\n"),
+                        textoCompartilhar = textoCompartilhar,
+                    )
+                    BandecoWidgetBridge.notifyDataChanged()
+                    runCatching { BandecoGlanceWidget().updateAll(context) }
+                }
+            }
 
-            Notificacoes.notificarCardapio(
+            agendarNotificacao(
                 context = context,
-                titulo = "${periodo.label} de hoje no bandeco.",
-                resumoLinha = resumo,
-                textoCompleto = linhas.joinToString("\n"),
-                textoCompartilhar = textoCompartilhar,
+                periodo = periodo,
+                ativo = true,
+                horaTexto = horaTexto,
+                proximoDia = true,
+                policy = ExistingWorkPolicy.APPEND_OR_REPLACE,
             )
-            runCatching { BandecoGlanceWidget().updateAll(context) }
             ListenableWorker.Result.success()
         }
 
@@ -224,12 +256,14 @@ class BandecoApplication : Application() {
                         val menorNotificado = prefs.menorRefeicoesNotificada()
                         val nivel = SaldoAvisoPolicy.nivelParaNotificar(res.cartao.saldo, preco, menorNotificado)
                         if (nivel != null) {
-                            Notificacoes.notificarSaldoBaixo(
+                            val enviada = Notificacoes.notificarSaldoBaixo(
                                 context = context,
                                 saldoFormatado = formatarSaldo(res.cartao.saldo),
                                 refeicoesRestantes = nivel,
                             )
-                            prefs.definirMenorRefeicoesNotificada(nivel)
+                            if (enviada) {
+                                prefs.definirMenorRefeicoesNotificada(nivel)
+                            }
                         } else if (SaldoAvisoPolicy.refeicoesRestantes(res.cartao.saldo, preco) > SaldoAvisoPolicy.LIMITE_REFEICOES) {
                             prefs.definirMenorRefeicoesNotificada(null)
                         }
@@ -271,6 +305,9 @@ class BandecoApplication : Application() {
             periodo: PeriodoRefeicao,
             ativo: Boolean,
             horaTexto: String,
+            substituir: Boolean = true,
+            proximoDia: Boolean = false,
+            policy: ExistingWorkPolicy? = null,
         ) {
             if (!ativo) {
                 MenuNotifierWorker.cancelar(context, periodo)
@@ -278,7 +315,13 @@ class BandecoApplication : Application() {
             }
             val horario = runCatching { LocalTime.parse(horaTexto, FORMATO_HORA) }.getOrNull()
                 ?: if (periodo == PeriodoRefeicao.ALMOCO) LocalTime.of(10, 0) else LocalTime.of(17, 0)
-            MenuNotifierWorker.agendarDiario(context, periodo, horario)
+            MenuNotifierWorker.agendarDiario(
+                context = context,
+                periodo = periodo,
+                horario = horario,
+                proximoDia = proximoDia,
+                policy = policy ?: if (substituir) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+            )
         }
     }
 }

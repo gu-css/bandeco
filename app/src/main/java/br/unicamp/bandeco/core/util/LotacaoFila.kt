@@ -51,7 +51,7 @@ fun parseLastUpdate(lastUpdate: String?): LocalDateTime? {
  */
 fun imagemCongelada(
     lastUpdate: String?,
-    agora: LocalDateTime = LocalDateTime.now(),
+    agora: LocalDateTime = LocalDateTime.now(ZONA_UNICAMP),
     limiteMinutos: Long = 15L,
 ): Boolean {
     val atualizado = parseLastUpdate(lastUpdate) ?: return false
@@ -64,7 +64,7 @@ fun imagemCongelada(
  */
 fun avisoImagemParada(
     lastUpdate: String?,
-    agora: LocalDateTime = LocalDateTime.now(),
+    agora: LocalDateTime = LocalDateTime.now(ZONA_UNICAMP),
     limiteMinutos: Long = 15L,
 ): String? {
     val atualizado = parseLastUpdate(lastUpdate) ?: return null

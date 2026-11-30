@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.VideocamOff
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +46,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,7 +56,10 @@ import br.unicamp.bandeco.domain.model.Restaurante
 import br.unicamp.bandeco.ui.home.QueueSheetUiState
 import br.unicamp.bandeco.ui.home.RestaurantQueueCardUi
 import br.unicamp.bandeco.ui.home.dotColor
+import br.unicamp.bandeco.ui.theme.BandecoIcons
 import br.unicamp.bandeco.ui.theme.BandecoShapes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,7 +115,7 @@ fun QueueCamerasSheetContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Filas e câmeras",
                     style = MaterialTheme.typography.titleLarge,
@@ -122,6 +127,8 @@ fun QueueCamerasSheetContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+
+            Spacer(modifier = Modifier.width(12.dp))
 
             FilledTonalButton(
                 onClick = onRefresh,
@@ -242,7 +249,7 @@ private fun RestaurantSelectorCard(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.semantics { this.selected = selected },
         shape = BandecoShapes.medium,
         color = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
@@ -310,9 +317,17 @@ private fun CameraViewer16x9(
     camera: br.unicamp.bandeco.ui.home.CameraSnapshotUi,
     onRetry: () -> Unit,
 ) {
-    val decodedBitmap: ImageBitmap? = remember(camera.imageJpgBytes) {
-        decodeJpegBitmap(camera.imageJpgBytes)
-    }
+    val decodeState = produceState<Pair<ImageBitmap?, Boolean>>(
+        initialValue = null to (camera.imageJpgBytes == null),
+        key1 = camera.imageJpgBytes,
+    ) {
+        val bmp = withContext(Dispatchers.Default) {
+            decodeJpegBitmap(camera.imageJpgBytes)
+        }
+        value = bmp to true
+    }.value
+    val decodedBitmap = decodeState.first
+    val isDecoding = camera.imageJpgBytes != null && !decodeState.second
 
     Surface(
         modifier = Modifier
@@ -323,7 +338,7 @@ private fun CameraViewer16x9(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when {
-                camera.isLoading && decodedBitmap == null -> {
+                (camera.isLoading || isDecoding) && decodedBitmap == null -> {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.Center),
                     )
@@ -337,7 +352,7 @@ private fun CameraViewer16x9(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.VideocamOff,
+                            imageVector = BandecoIcons.videocamOffOutlined,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(28.dp),
@@ -443,6 +458,13 @@ private fun OperatingHoursTable(
 private fun decodeJpegBitmap(bytes: ByteArray?): ImageBitmap? {
     if (bytes == null || bytes.isEmpty()) return null
     return runCatching {
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > 1280) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
     }.getOrNull()
 }

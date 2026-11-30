@@ -1,5 +1,6 @@
 package br.unicamp.bandeco.domain.rating
 
+import br.unicamp.bandeco.core.util.ZONA_UNICAMP
 import br.unicamp.bandeco.domain.model.DiaCardapio
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
 import br.unicamp.bandeco.domain.model.Refeicao
@@ -90,5 +91,24 @@ class VotoJanelaTest {
     fun `mealId segue formato canonico data pipe periodo`() {
         assertEquals("2026-10-13|ALMOCO", VotoJanela.mealId(data, PeriodoRefeicao.ALMOCO))
         assertEquals("2026-10-13|JANTAR", VotoJanela.mealId(data, PeriodoRefeicao.JANTAR))
+    }
+
+    @Test
+    fun `janelaDoPeriodo ignora refeicao em branco e fechaEmMs usa zona Unicamp`() {
+        val diaEmBranco = DiaCardapio(
+            data = data,
+            refeicoes = listOf(refeicao(TipoRefeicao.ALMOCO).copy(pratoPrincipal = "   ")),
+            restaurantesAbertos = setOf(Restaurante.RU),
+            horariosDoObs = emptyMap(),
+        )
+        assertNull(VotoJanela.janelaDoPeriodo(diaEmBranco, horarios, PeriodoRefeicao.ALMOCO))
+
+        val janela = VotoJanela.janelaDoPeriodo(
+            dia(TipoRefeicao.ALMOCO),
+            horarios,
+            PeriodoRefeicao.ALMOCO,
+        )!!
+        val esperadoMs = data.atTime(janela.fim).atZone(ZONA_UNICAMP).toInstant().toEpochMilli()
+        assertEquals(esperadoMs, VotoJanela.fechaEmMs(data, janela))
     }
 }

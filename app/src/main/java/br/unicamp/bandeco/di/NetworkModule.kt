@@ -1,5 +1,6 @@
 package br.unicamp.bandeco.di
 
+import br.unicamp.bandeco.BuildConfig
 import br.unicamp.bandeco.data.remote.BandecoBackendApi
 import br.unicamp.bandeco.data.remote.CameraApi
 import br.unicamp.bandeco.data.remote.CardapioApi
@@ -45,9 +46,14 @@ object NetworkModule {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .addInterceptor(
             HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
+                level = if (BuildConfig.DEBUG) {
+                    HttpLoggingInterceptor.Level.BASIC
+                } else {
+                    HttpLoggingInterceptor.Level.NONE
+                }
             },
         )
         .build()

@@ -26,11 +26,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.outlined.CreditCard
-import androidx.compose.material.icons.outlined.RestaurantMenu
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -47,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,11 +65,13 @@ import br.unicamp.bandeco.core.util.NivelLotacao
 import br.unicamp.bandeco.domain.model.CategoriaRefeicao
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
+import br.unicamp.bandeco.domain.model.ReleaseUpdate
 import br.unicamp.bandeco.domain.model.Restaurante
 import br.unicamp.bandeco.domain.model.TipoRefeicao
 import br.unicamp.bandeco.ui.sheets.QueueCamerasSheetContent
 import br.unicamp.bandeco.ui.sheets.RaLoginSheetContent
 import br.unicamp.bandeco.ui.sheets.RaPassSheetContent
+import br.unicamp.bandeco.ui.theme.BandecoIcons
 import br.unicamp.bandeco.ui.theme.BandecoShapes
 import java.time.LocalDate
 
@@ -96,6 +97,8 @@ fun HomeEditorialScreen(
     onRaInputChange: (String) -> Unit = {},
     onSenhaInputChange: (String) -> Unit = {},
     onSubmitRaLogin: () -> Unit = {},
+    onUpdateAppClick: (ReleaseUpdate) -> Unit = {},
+    onDismissUpdateClick: () -> Unit = {},
     onShareCustom: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -117,6 +120,12 @@ fun HomeEditorialScreen(
         (vegano?.pratoPrincipal?.isNotBlank() == true)
 
     val showVoteControls = state.mostrarAvaliacao && state.janelaVotoAberta && temCardapioValido
+
+    LaunchedEffect(state.cartaoPill) {
+        if (activeSheet == HomeSheetType.RA_LOGIN && state.cartaoPill !is CartaoPillState.Desconectado) {
+            activeSheet = null
+        }
+    }
 
     Box(
         modifier = modifier
@@ -177,9 +186,66 @@ fun HomeEditorialScreen(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp)
+                        .navigationBarsPadding()
                         .padding(top = 4.dp, bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    val release = state.atualizacaoDisponivel
+                    if (release != null) {
+                        Surface(
+                            onClick = { onUpdateAppClick(release) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = BandecoShapes.small,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = BandecoIcons.systemUpdateOutlined,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Atualização ${release.tagName} disponível · Instalar",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = onDismissUpdateClick,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Dispensar aviso",
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!state.bannerAviso.isNullOrBlank()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = BandecoShapes.small,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Text(
+                                text = state.bannerAviso,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
                     MealContextHeader(
                         horariosPeriodo = state.horariosPeriodo,
                         avisoSomenteRs = state.avisoSomenteRs,
@@ -354,7 +420,7 @@ private fun HomeTopBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.CreditCard,
+                        imageVector = BandecoIcons.creditCardOutlined,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
@@ -402,7 +468,7 @@ private fun LiveQueueStrip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Outlined.Videocam,
+                imageVector = BandecoIcons.videocamOutlined,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
@@ -418,7 +484,7 @@ private fun LiveQueueStrip(
             ) {
                 if (fimDeSemanaSomenteRs) {
                     val rsStatus = filasResumo.firstOrNull { it.restaurante == Restaurante.RS }
-                    val rsNivel = rsStatus?.nivel ?: NivelLotacao.TRANQUILO
+                    val rsNivel = rsStatus?.nivel ?: NivelLotacao.INDISPONIVEL
                     Box(
                         modifier = Modifier
                             .size(7.dp)
@@ -469,7 +535,7 @@ private fun LiveQueueStrip(
                     maxLines = 1,
                 )
                 Icon(
-                    imageVector = Icons.Filled.ChevronRight,
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp),
@@ -625,7 +691,7 @@ private fun EmptyMealStateCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                imageVector = Icons.Outlined.RestaurantMenu,
+                imageVector = BandecoIcons.restaurantMenuOutlined,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(32.dp),

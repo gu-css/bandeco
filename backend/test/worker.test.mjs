@@ -70,9 +70,11 @@ describe("Bandeco Cloudflare Worker", () => {
     const db = createInMemoryD1();
     const env = { DB: db };
     const mealId = "2026-11-25|ALMOCO";
+    const inst1 = "11111111-1111-4111-8111-111111111111";
+    const inst2 = "22222222-2222-4222-8222-222222222222";
 
     // Empty state
-    const initial = await reqJson(env, `/media?mealId=${encodeURIComponent(mealId)}&installId=inst-1`);
+    const initial = await reqJson(env, `/media?mealId=${encodeURIComponent(mealId)}&installId=${inst1}`);
     assert.equal(initial.status, 200);
     assert.deepEqual(initial.data, { mealId, pctGostou: 0, votos: 0, meuVoto: null });
 
@@ -80,7 +82,7 @@ describe("Bandeco Cloudflare Worker", () => {
     const put1 = await reqJson(env, "/voto", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mealId, installId: "inst-1", gostou: true }),
+      body: JSON.stringify({ mealId, installId: inst1, gostou: true }),
     });
     assert.equal(put1.status, 200);
     assert.deepEqual(put1.data, { mealId, pctGostou: 100, votos: 1, meuVoto: true });
@@ -89,7 +91,7 @@ describe("Bandeco Cloudflare Worker", () => {
     const putSame = await reqJson(env, "/voto", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mealId, installId: "inst-1", gostou: true }),
+      body: JSON.stringify({ mealId, installId: inst1, gostou: true }),
     });
     assert.deepEqual(putSame.data, { mealId, pctGostou: 100, votos: 1, meuVoto: true });
 
@@ -97,17 +99,17 @@ describe("Bandeco Cloudflare Worker", () => {
     await reqJson(env, "/voto", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mealId, installId: "inst-2", gostou: false }),
+      body: JSON.stringify({ mealId, installId: inst2, gostou: false }),
     });
 
-    const mid = await reqJson(env, `/media?mealId=${encodeURIComponent(mealId)}&installId=inst-1`);
+    const mid = await reqJson(env, `/media?mealId=${encodeURIComponent(mealId)}&installId=${inst1}`);
     assert.deepEqual(mid.data, { mealId, pctGostou: 50, votos: 2, meuVoto: true });
 
-    // Change inst-1 vote from true -> false
+    // Change inst1 vote from true -> false
     const changed = await reqJson(env, "/voto", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mealId, installId: "inst-1", gostou: false }),
+      body: JSON.stringify({ mealId, installId: inst1, gostou: false }),
     });
     assert.deepEqual(changed.data, { mealId, pctGostou: 0, votos: 2, meuVoto: false });
 
@@ -115,14 +117,14 @@ describe("Bandeco Cloudflare Worker", () => {
     const changedBack = await reqJson(env, "/voto", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mealId, installId: "inst-1", gostou: true }),
+      body: JSON.stringify({ mealId, installId: inst1, gostou: true }),
     });
     assert.deepEqual(changedBack.data, { mealId, pctGostou: 50, votos: 2, meuVoto: true });
 
-    // Undo inst-1 vote via DELETE
+    // Undo inst1 vote via DELETE
     const del = await reqJson(
       env,
-      `/voto?mealId=${encodeURIComponent(mealId)}&installId=inst-1`,
+      `/voto?mealId=${encodeURIComponent(mealId)}&installId=${inst1}`,
       { method: "DELETE" },
     );
     assert.equal(del.status, 200);
@@ -131,7 +133,7 @@ describe("Bandeco Cloudflare Worker", () => {
     // Idempotent repeat DELETE
     const delAgain = await reqJson(
       env,
-      `/voto?mealId=${encodeURIComponent(mealId)}&installId=inst-1`,
+      `/voto?mealId=${encodeURIComponent(mealId)}&installId=${inst1}`,
       { method: "DELETE" },
     );
     assert.deepEqual(delAgain.data, { mealId, pctGostou: 0, votos: 1, meuVoto: null });
@@ -254,7 +256,7 @@ describe("Bandeco Cloudflare Worker", () => {
     assert.equal(res.data.precos.SERVIDOR_ACIMA_4_SM.refeicao, 16.25);
   });
 
-  it("skips RU in curva_fila when only one of the two RU cameras responds", async () => {
+  it("skips RU in curva_fila when only one of the two RU cameras responds and ignores stale cameras", async () => {
     const db = createInMemoryD1();
     const env = { DB: db };
     const tuesdayLunch = new Date("2026-11-24T15:10:00Z");
@@ -263,12 +265,19 @@ describe("Bandeco Cloudflare Worker", () => {
       if (String(url).includes("cam_ru_b2")) {
         return new Response("upstream error", { status: 500 });
       }
-      const counts = { cam_ru_a2: "15", cam_ra2: "6", cam_rs2: "9" };
+      if (String(url).includes("cam_rs2")) {
+        // Stale camera (> 15 min behind 12:10 BRT) must be discarded
+        return new Response(
+          JSON.stringify({ number_of_people: "42", last_update: "2026:11:24 11:40:00" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      const counts = { cam_ru_a2: "15", cam_ra2: "6" };
       const key = Object.keys(counts).find((k) => String(url).includes(k));
-      return new Response(JSON.stringify({ number_of_people: counts[key] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({ number_of_people: counts[key], last_update: "2026:11:24 12:09:00" }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
     };
 
     await collectCameraReadings(env, partialFetch, tuesdayLunch);
@@ -278,6 +287,40 @@ describe("Bandeco Cloudflare Worker", () => {
     const ra = await reqJson(env, "/filas/curva?restaurante=RA&diaSemana=2");
     assert.equal(ra.data.slots[0].mediaHistorica, 6);
     const rs = await reqJson(env, "/filas/curva?restaurante=RS&diaSemana=2");
-    assert.equal(rs.data.slots[0].mediaHistorica, 9);
+    assert.equal(rs.data.slots.length, 0);
+
+    // Rejects invalid mealId or non-UUID installId
+    const badMeal = await reqJson(env, "/media?mealId=invalid");
+    assert.equal(badMeal.status, 400);
+    const badUuid = await reqJson(env, "/voto", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mealId: "2026-11-25|ALMOCO", installId: "not-a-uuid", gostou: true }),
+    });
+    assert.equal(badUuid.status, 400);
+  });
+
+  it("ignores Sunday dinner readings since RU, RA, and RS do not serve Sunday dinner", async () => {
+    const db = createInMemoryD1();
+    const env = { DB: db };
+    // 18:00 BRT on Sunday 2026-11-29 (diaSemana = 7) -> 21:00 UTC
+    const sundayDinner = new Date("2026-11-29T21:00:00Z");
+    let fetchCalls = 0;
+
+    await collectCameraReadings(
+      env,
+      async () => {
+        fetchCalls += 1;
+        return new Response(
+          JSON.stringify({ number_of_people: "0", last_update: "2026:11:29 17:58:00" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      },
+      sundayDinner,
+    );
+
+    assert.equal(fetchCalls, 0);
+    const rs = await reqJson(env, "/filas/curva?restaurante=RS&diaSemana=7");
+    assert.equal(rs.data.slots.length, 0);
   });
 });

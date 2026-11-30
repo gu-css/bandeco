@@ -9,7 +9,9 @@ import br.unicamp.bandeco.data.remote.dto.RemoteConfigDto
 import br.unicamp.bandeco.data.remote.dto.VotoRequestDto
 import br.unicamp.bandeco.di.NetworkModule
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -96,16 +98,77 @@ class RatingRepositoryTest {
         assertEquals(1, fakeApi.deletesEnviados.size)
     }
 
+    @Test
+    fun `enviarVotoRemoto falha em HTTP 500 mantendo pendencia e media usa cache com pendencia`() = runTest {
+        val fakeApi = FakeBackendApi(httpErro = true)
+        val (repo, prefs) = criarRepo(fakeApi, this)
+        val mealId = "2026-11-30|ALMOCO"
+
+        // Popula cache remoto antes da falha
+        fakeApi.falharRede = false
+        fakeApi.httpErro = false
+        val inicial = repo.media(mealId)
+        assertEquals(80, inicial?.pctGostou)
+
+        // Falha HTTP 500 ao votar preserva pendencia e fallback em cache combina voto pendente
+        fakeApi.httpErro = true
+        fakeApi.falharRede = true
+        repo.votarLocal(mealId, gostou = true)
+        val res = repo.enviarVotoRemoto(mealId, gostou = true)
+        assertTrue(res.isFailure)
+        assertEquals(1, prefs.votosPendentes().size)
+
+        val fallback = repo.media(mealId)
+        assertEquals(11, fallback?.votos)
+        assertEquals(true, fallback?.meuVoto)
+    }
+
+    @Test
+    fun `enviarVotoRemoto atrasado nao limpa desfazerLocal concorrente`() = runTest {
+        val liberarPut = CompletableDeferred<Unit>()
+        val putIniciado = CompletableDeferred<Unit>()
+        val fakeApi = FakeBackendApi(
+            aoEnviarPut = {
+                putIniciado.complete(Unit)
+                liberarPut.await()
+            },
+        )
+        val (repo, prefs) = criarRepo(fakeApi, this)
+        val mealId = "2026-11-30|ALMOCO"
+
+        repo.votarLocal(mealId, gostou = true)
+        val envioJob = launch { repo.enviarVotoRemoto(mealId, gostou = true) }
+        putIniciado.await()
+
+        // Usuário desfaz enquanto o PUT antigo ainda está em voo
+        repo.desfazerLocal(mealId)
+        liberarPut.complete(Unit)
+        envioJob.join()
+
+        assertNull(prefs.meuVoto(mealId))
+        val pendentes = prefs.votosPendentes()
+        assertEquals(1, pendentes.size)
+        assertNull(pendentes.first().gostou)
+    }
+
     private class FakeBackendApi(
         var falharRede: Boolean = false,
+        var httpErro: Boolean = false,
+        private val aoEnviarPut: (suspend () -> Unit)? = null,
     ) : BandecoBackendApi {
         val putsEnviados = mutableListOf<VotoRequestDto>()
         val deletesEnviados = mutableListOf<String>()
 
-        override suspend fun media(mealId: String): MediaResponseDto =
-            MediaResponseDto(mealId = mealId, pctGostou = 80, votos = 10)
+        override suspend fun media(mealId: String): MediaResponseDto {
+            if (falharRede) throw IOException("offline")
+            return MediaResponseDto(mealId = mealId, pctGostou = 80, votos = 10)
+        }
 
         override suspend fun enviarVoto(body: VotoRequestDto): Response<ResponseBody> {
+            aoEnviarPut?.invoke()
+            if (httpErro) {
+                return Response.error(500, "erro".toResponseBody("text/plain".toMediaType()))
+            }
             if (falharRede) throw IOException("offline")
             putsEnviados += body
             val jsonBody = """{"mealId":"${body.mealId}","pctGostou":100,"votos":1}"""

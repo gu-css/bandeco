@@ -26,14 +26,17 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.unicamp.bandeco.domain.model.CurvaFila
 import br.unicamp.bandeco.domain.model.SlotFila
 import br.unicamp.bandeco.ui.theme.BandecoShapes
+import kotlin.math.abs
 
 @Composable
 fun QueueCurveChart(
@@ -147,31 +150,49 @@ fun QueueCurveChart(
                 }
             }
 
-            // Eixo X enxuto (mostra primeiro, atual e último + intermediários espaçados)
+            // Eixo X enxuto: desenha apenas ~4–5 rótulos espaçados sem truncar quando há muitos slots
+            val textMeasurer = rememberTextMeasurer()
+            val labelMutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+            val labelStyle = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            val currentLabelStyle = labelStyle.copy(fontWeight = FontWeight.ExtraBold)
             val labelStep = (curva.slots.size / 4).coerceAtLeast(1)
-            Row(modifier = Modifier.fillMaxWidth()) {
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(16.dp),
+            ) {
+                val count = curva.slots.size
+                if (count == 0) return@Canvas
+                val groupWidth = size.width / count
+                val minGapPx = 6.dp.toPx()
+                val placedRanges = mutableListOf<ClosedFloatingPointRange<Float>>()
+
+                fun drawSlotLabel(idx: Int, text: String, style: TextStyle, color: Color) {
+                    val measured = textMeasurer.measure(text, style = style)
+                    val centerX = (idx + 0.5f) * groupWidth
+                    val left = (centerX - measured.size.width / 2f)
+                        .coerceIn(0f, (size.width - measured.size.width).coerceAtLeast(0f))
+                    val right = left + measured.size.width
+                    val collides = placedRanges.any { r -> left < r.endInclusive + minGapPx && right > r.start - minGapPx }
+                    if (!collides) {
+                        drawText(measured, color = color, topLeft = Offset(left, 0f))
+                        placedRanges += left..right
+                    }
+                }
+
+                val currentIdx = curva.slots.indexOfFirst { it.slotAtual }
+                if (currentIdx >= 0) {
+                    drawSlotLabel(currentIdx, "Agora", currentLabelStyle, agoraColor)
+                }
                 curva.slots.forEachIndexed { idx, slot ->
-                    val showLabel = slot.slotAtual || idx == 0 || idx == curva.slots.lastIndex || idx % labelStep == 0
-                    Text(
-                        text = when {
-                            slot.slotAtual -> "Agora"
-                            showLabel -> slot.horario
-                            else -> ""
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = if (slot.slotAtual) FontWeight.ExtraBold else FontWeight.Medium,
-                        ),
-                        color = if (slot.slotAtual) {
-                            MaterialTheme.colorScheme.tertiary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                        modifier = Modifier.weight(1f),
-                    )
+                    val isCandidate = idx == 0 || idx == curva.slots.lastIndex || idx % labelStep == 0
+                    if (isCandidate && idx != currentIdx) {
+                        drawSlotLabel(idx, slot.horario, labelStyle, labelMutedColor)
+                    }
                 }
             }
 

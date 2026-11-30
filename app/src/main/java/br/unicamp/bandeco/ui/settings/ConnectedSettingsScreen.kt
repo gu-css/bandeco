@@ -1,5 +1,10 @@
 package br.unicamp.bandeco.ui.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,13 +17,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,11 +46,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import br.unicamp.bandeco.domain.model.CategoriaRefeicao
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
 import br.unicamp.bandeco.domain.model.TemaApp
+import br.unicamp.bandeco.ui.theme.BandecoIcons
 import br.unicamp.bandeco.ui.theme.ConnectedShapes
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -59,7 +70,7 @@ data class SettingsUiState(
     val barraAvaliacao: Boolean = true,
     val coresPapelDeParede: Boolean = false,
     val avisoAlmocoAtivo: Boolean = true,
-    val horarioAlmoco: LocalTime = LocalTime.of(10, 15),
+    val horarioAlmoco: LocalTime = LocalTime.of(10, 0),
     val avisoJantarAtivo: Boolean = false,
     val horarioJantar: LocalTime = LocalTime.of(17, 0),
     val atualizacaoDisponivelTag: String? = null,
@@ -84,6 +95,33 @@ fun ConnectedSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     var editandoPeriodo by remember { mutableStateOf<PeriodoRefeicao?>(null) }
+    val context = LocalContext.current
+    var acaoAposPermissao by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val permissaoNotificacaoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { concedida ->
+        if (concedida) {
+            acaoAposPermissao?.invoke()
+        }
+        acaoAposPermissao = null
+    }
+
+    fun alternarAvisoComPermissao(ativar: Boolean, aoAlterar: (Boolean) -> Unit) {
+        if (!ativar || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            aoAlterar(ativar)
+            return
+        }
+        val concedida = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (concedida) {
+            aoAlterar(true)
+        } else {
+            acaoAposPermissao = { aoAlterar(true) }
+            permissaoNotificacaoLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -145,7 +183,7 @@ fun ConnectedSettingsScreen(
                         horario = state.horarioAlmoco,
                         checked = state.avisoAlmocoAtivo,
                         onTimeChipClick = { editandoPeriodo = PeriodoRefeicao.ALMOCO },
-                        onCheckedChange = onToggleAvisoAlmoco,
+                        onCheckedChange = { ativar -> alternarAvisoComPermissao(ativar, onToggleAvisoAlmoco) },
                         shape = ConnectedShapes.forIndex(0, 2),
                     )
                     TimeChipSwitchRow(
@@ -153,7 +191,7 @@ fun ConnectedSettingsScreen(
                         horario = state.horarioJantar,
                         checked = state.avisoJantarAtivo,
                         onTimeChipClick = { editandoPeriodo = PeriodoRefeicao.JANTAR },
-                        onCheckedChange = onToggleAvisoJantar,
+                        onCheckedChange = { ativar -> alternarAvisoComPermissao(ativar, onToggleAvisoJantar) },
                         shape = ConnectedShapes.forIndex(1, 2),
                     )
                 }
@@ -269,7 +307,14 @@ private fun SwitchRow(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = checked,
+                    role = Role.Switch,
+                    onValueChange = onCheckedChange,
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -280,7 +325,7 @@ private fun SwitchRow(
             )
             Switch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = null,
             )
         }
     }
@@ -382,7 +427,7 @@ private fun TimeChipSwitchRow(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Schedule,
+                        imageVector = BandecoIcons.scheduleRounded,
                         contentDescription = "Alterar horário",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
@@ -403,6 +448,7 @@ private fun TimeChipSwitchRow(
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                modifier = Modifier.semantics { contentDescription = label },
             )
         }
     }
@@ -422,19 +468,39 @@ private fun HorarioPickerDialog(
         is24Hour = true,
     )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(titulo, style = MaterialTheme.typography.titleMedium) },
-        text = { TimePicker(state = state) },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(LocalTime.of(state.hour, state.minute)) }) {
-                Text("Salvar")
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = titulo,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                TimePicker(state = state)
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancelar")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TextButton(onClick = { onConfirm(LocalTime.of(state.hour, state.minute)) }) {
+                        Text("Salvar")
+                    }
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
-        },
-    )
+        }
+    }
 }

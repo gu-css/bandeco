@@ -20,8 +20,4 @@ object SaldoSyncPolicy {
      */
     fun erroEhDeAutenticacao(mensagem: String): Boolean =
         mensagem.trim().equals("Username/senha inválidos ou senha expirada", ignoreCase = true)
-
-    /** Avisa uma única vez na 3ª rejeição seguida do servidor sem apagar o login. */
-    fun deveAvisarServidor(falhasAposIncremento: Int): Boolean =
-        falhasAposIncremento == LIMITE_FALHAS
 }

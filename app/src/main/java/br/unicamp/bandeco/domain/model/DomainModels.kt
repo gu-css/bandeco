@@ -1,5 +1,6 @@
 package br.unicamp.bandeco.domain.model
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 enum class Restaurante(val sigla: String, val nomeCompleto: String) {
@@ -100,9 +101,13 @@ data class CurvaFila(
 ) {
     val comparacaoAgora: String
         get() {
-            val atual = slots.firstOrNull { it.slotAtual } ?: slots.lastOrNull { it.hojePessoas != null }
-            val hoje = atual?.hojePessoas ?: return "Na média"
-            val hist = atual.mediaHistorica.coerceAtLeast(1)
+            val atual = slots.firstOrNull { it.slotAtual && it.hojePessoas != null }
+                ?: slots.lastOrNull { it.hojePessoas != null }
+            val hoje = atual?.hojePessoas ?: return "Agora: Na média"
+            if (atual.mediaHistorica <= 0) {
+                return if (hoje == 0) "Agora: Na média" else "Agora: Acima da média"
+            }
+            val hist = atual.mediaHistorica
             return when {
                 hoje < (hist * 0.85) -> "Agora: Abaixo da média"
                 hoje > (hist * 1.15) -> "Agora: Acima da média"
@@ -125,8 +130,11 @@ fun horariosDoPeriodo(
     horariosPorRestaurante: Map<Restaurante, Map<PeriodoRefeicao, String>>,
     periodo: PeriodoRefeicao,
 ): List<Pair<Restaurante, String>> {
-    val abertos = dia?.restaurantesAbertos?.takeIf { it.isNotEmpty() } ?: Restaurante.entries.toSet()
     val overrideObs = dia?.horariosDoObs?.get(periodo)
+    if (dia?.data?.dayOfWeek == DayOfWeek.SUNDAY && periodo == PeriodoRefeicao.JANTAR && overrideObs == null) {
+        return emptyList()
+    }
+    val abertos = dia?.restaurantesAbertos?.takeIf { it.isNotEmpty() } ?: Restaurante.entries.toSet()
     return Restaurante.entries.filter { it in abertos }.mapNotNull { rest ->
         val h = overrideObs ?: horariosPorRestaurante[rest]?.get(periodo) ?: return@mapNotNull null
         rest to h

@@ -46,22 +46,29 @@ class RatingRepository @Inject constructor(
         return atualizado
     }
 
-    /** Envia `PUT /voto` ao backend. Em sucesso, limpa a pendência e atualiza o cache da média. */
+    /** Envia `PUT /voto` ao backend. Em sucesso, só limpa pendência/cache se nenhum voto mais recente ocorreu localmente. */
     suspend fun enviarVotoRemoto(mealId: String, gostou: Boolean): Result<MediaVoto?> = try {
         val installId = prefs.obterOuCriarInstallId()
         val resposta = api.enviarVoto(VotoRequestDto(mealId = mealId, installId = installId, gostou = gostou))
         if (!resposta.isSuccessful) throw HttpException(resposta)
-        prefs.limparVotoPendente(mealId)
         val corpo = resposta.body()?.string()?.takeIf { it.isNotBlank() }
-        val mediaAtualizada = corpo?.let {
-            runCatching { json.decodeFromString(MediaResponseDto.serializer(), it) }.getOrNull()
-        }?.let { dto ->
-            MediaVoto(
-                mealId = dto.mealId.ifBlank { mealId },
-                pctGostou = dto.pctGostou,
-                votos = dto.votos,
-                meuVoto = gostou,
-            ).also { prefs.salvarMediaCache(it) }
+        val aindaMesmoVoto = prefs.meuVoto(mealId) == gostou
+        if (aindaMesmoVoto) {
+            prefs.limparVotoPendente(mealId)
+        }
+        val mediaAtualizada = if (!aindaMesmoVoto) {
+            null
+        } else {
+            corpo?.let {
+                runCatching { json.decodeFromString(MediaResponseDto.serializer(), it) }.getOrNull()
+            }?.let { dto ->
+                MediaVoto(
+                    mealId = dto.mealId.ifBlank { mealId },
+                    pctGostou = dto.pctGostou,
+                    votos = dto.votos,
+                    meuVoto = gostou,
+                ).also { prefs.salvarMediaCache(it) }
+            }
         }
         Result.success(mediaAtualizada)
     } catch (e: CancellationException) {
@@ -70,22 +77,29 @@ class RatingRepository @Inject constructor(
         Result.failure(e)
     }
 
-    /** Envia `DELETE /voto` ao backend. Em sucesso, limpa a pendência e atualiza o cache da média. */
+    /** Envia `DELETE /voto` ao backend. Em sucesso, só limpa pendência/cache se nenhum novo voto ocorreu localmente. */
     suspend fun removerVotoRemoto(mealId: String): Result<MediaVoto?> = try {
         val installId = prefs.obterOuCriarInstallId()
         val resposta = api.removerVoto(mealId = mealId, installId = installId)
         if (!resposta.isSuccessful) throw HttpException(resposta)
-        prefs.limparVotoPendente(mealId)
         val corpo = resposta.body()?.string()?.takeIf { it.isNotBlank() }
-        val mediaAtualizada = corpo?.let {
-            runCatching { json.decodeFromString(MediaResponseDto.serializer(), it) }.getOrNull()
-        }?.let { dto ->
-            MediaVoto(
-                mealId = dto.mealId.ifBlank { mealId },
-                pctGostou = dto.pctGostou,
-                votos = dto.votos,
-                meuVoto = null,
-            ).also { prefs.salvarMediaCache(it) }
+        val aindaSemVoto = prefs.meuVoto(mealId) == null
+        if (aindaSemVoto) {
+            prefs.limparVotoPendente(mealId)
+        }
+        val mediaAtualizada = if (!aindaSemVoto) {
+            null
+        } else {
+            corpo?.let {
+                runCatching { json.decodeFromString(MediaResponseDto.serializer(), it) }.getOrNull()
+            }?.let { dto ->
+                MediaVoto(
+                    mealId = dto.mealId.ifBlank { mealId },
+                    pctGostou = dto.pctGostou,
+                    votos = dto.votos,
+                    meuVoto = null,
+                ).also { prefs.salvarMediaCache(it) }
+            }
         }
         Result.success(mediaAtualizada)
     } catch (e: CancellationException) {
@@ -133,11 +147,10 @@ class RatingRepository @Inject constructor(
 
     suspend fun mediaCache(mealId: String): MediaVoto? = prefs.mediaCache(mealId)
 
-    fun mediaCacheFlow(mealId: String): Flow<MediaVoto?> = prefs.mediaCacheFlow(mealId)
-
     suspend fun carregarRemoteConfig(): RemoteConfigDto? = try {
         val cfg = api.config()
-        prefs.salvarRemoteConfig(cfg.bannerAviso, cfg.minSupportedVersion, cfg.precosRefeicao)
+        val precosRefeicao = cfg.precos.mapValues { it.value.refeicao }
+        prefs.salvarRemoteConfig(cfg.bannerAviso, cfg.minSupportedVersion, precosRefeicao)
         cfg
     } catch (e: CancellationException) {
         throw e

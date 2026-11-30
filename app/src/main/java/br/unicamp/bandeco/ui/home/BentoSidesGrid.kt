@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import br.unicamp.bandeco.core.util.RefeicaoTexto
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
 import br.unicamp.bandeco.domain.model.Refeicao
+import br.unicamp.bandeco.ui.theme.BandecoIcons
 import br.unicamp.bandeco.ui.theme.BandecoShapes
 
 private data class BentoTileData(
@@ -189,7 +189,7 @@ private fun BentoTile(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Eco,
+                        imageVector = BandecoIcons.ecoFilled,
                         contentDescription = "Opção vegana",
                         tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier

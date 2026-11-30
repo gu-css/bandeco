@@ -1,14 +1,16 @@
 package br.unicamp.bandeco.core.update
 
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Environment
-import androidx.core.content.ContextCompat
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import br.unicamp.bandeco.domain.model.ReleaseUpdate
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -27,7 +29,7 @@ class GitHubReleaseUpdater(
 
     /**
      * Consulta `releases/latest` no máximo a cada 24h (salvo `force = true`) e retorna
-     * [ReleaseUpdate] caso exista uma tag semântica mais recente que [currentVersion].
+     * [ReleaseUpdate] caso exista uma tag semântica mais recente e URLs confiáveis do GitHub.
      */
     suspend fun checkForUpdate(
         context: Context,
@@ -64,8 +66,11 @@ class GitHubReleaseUpdater(
         }
 
         val apkAsset = release.assets.firstOrNull {
-            it.name.endsWith(".apk", ignoreCase = true)
+            it.name.endsWith(".apk", ignoreCase = true) && isTrustedGitHubUrl(it.browserDownloadUrl)
         } ?: return@withContext null
+
+        val safeHtmlUrl = release.htmlUrl.takeIf(::isTrustedGitHubUrl)
+            ?: "https://github.com/$owner/$repo/releases"
 
         ReleaseUpdate(
             tagName = release.tagName,
@@ -73,53 +78,143 @@ class GitHubReleaseUpdater(
             body = release.body,
             apkDownloadUrl = apkAsset.browserDownloadUrl,
             sizeBytes = apkAsset.size,
-            htmlUrl = release.htmlUrl,
+            htmlUrl = safeHtmlUrl,
         )
     }
 
     /**
-     * Baixa o APK via [DownloadManager] e registra receptor temporário para abrir
-     * o instalador de pacotes do sistema ao concluir.
+     * Garante permissão de fontes desconhecidas, baixa o APK para armazenamento interno
+     * privado (`filesDir/updates`), valida `packageName` e assinatura contra o app atual
+     * e abre o instalador do sistema via [FileProvider].
      */
-    fun downloadAndInstall(context: Context, release: ReleaseUpdate): Long {
-        val dm = context.getSystemService(DownloadManager::class.java)
-            ?: throw IllegalStateException("DownloadManager indisponível")
-
-        val fileName = "bandeco-${release.versionName}.apk"
-        val request = DownloadManager.Request(Uri.parse(release.apkDownloadUrl))
-            .setTitle("bandeco. ${release.tagName}")
-            .setDescription("Baixando atualização")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setMimeType(MIME_APK)
-            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
-
-        val downloadId = dm.enqueue(request)
-
-        val appContext = context.applicationContext
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
-                if (id != downloadId) return
-                runCatching { appContext.unregisterReceiver(this) }
-                openDownloadedApk(appContext, dm, downloadId)
+    suspend fun downloadAndInstall(context: Context, release: ReleaseUpdate): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isTrustedGitHubUrl(release.apkDownloadUrl)) {
+                return@withContext false
             }
+
+            if (!context.packageManager.canRequestPackageInstalls()) {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                withContext(Dispatchers.Main) {
+                    runCatching { context.startActivity(permIntent) }
+                        .onFailure { abrirNoNavegador(context, release.htmlUrl) }
+                }
+                return@withContext false
+            }
+
+            val updatesDir = File(context.filesDir, "updates").apply { mkdirs() }
+            updatesDir.listFiles()?.forEach { it.delete() }
+            val safeVersion = release.versionName.replace(Regex("[^0-9A-Za-z._-]"), "_")
+            val apkFile = File(updatesDir, "bandeco-$safeVersion.apk")
+
+            val downloaded = try {
+                // GitHub asset URLs redirecionam para CDN HTTPS (objects/release-assets).
+                val dlClient = client.newBuilder().followSslRedirects(true).build()
+                val req = Request.Builder().url(release.apkDownloadUrl).build()
+                dlClient.newCall(req).execute().use { resp ->
+                    val finalHost = resp.request.url.host.lowercase()
+                    if (!resp.isSuccessful || !resp.request.url.isHttps || !isTrustedHost(finalHost)) {
+                        return@use false
+                    }
+                    val input = resp.body.byteStream()
+                    apkFile.outputStream().use { out -> input.copyTo(out) }
+                    true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                false
+            }
+
+            if (!downloaded || !apkFile.exists() || !assinaturaCompativel(context, apkFile)) {
+                apkFile.delete()
+                withContext(Dispatchers.Main) { abrirNoNavegador(context, release.htmlUrl) }
+                return@withContext false
+            }
+
+            val apkUri = runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+            }.getOrNull()
+
+            withContext(Dispatchers.Main) {
+                if (apkUri == null) {
+                    abrirNoNavegador(context, release.htmlUrl)
+                } else {
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(apkUri, MIME_APK)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching { context.startActivity(installIntent) }
+                        .onFailure { abrirNoNavegador(context, release.htmlUrl) }
+                }
+            }
+            true
         }
-        ContextCompat.registerReceiver(
-            appContext,
-            receiver,
-            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        return downloadId
+
+    private fun assinaturaCompativel(context: Context, apkFile: File): Boolean = runCatching {
+        val pm = context.packageManager
+        val installedHashes = signingCertSha256(pm, context.packageName)
+        if (installedHashes.isEmpty()) return@runCatching false
+
+        val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(
+                apkFile.absolutePath,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+        } ?: return@runCatching false
+
+        if (archiveInfo.packageName != context.packageName) return@runCatching false
+        val archiveHashes = archiveInfo.signingInfo?.apkContentsSigners
+            ?.map { sha256Hex(it.toByteArray()) }
+            ?.toSet()
+            .orEmpty()
+        archiveHashes.isNotEmpty() && archiveHashes.any { it in installedHashes }
+    }.getOrDefault(false)
+
+    private fun signingCertSha256(pm: PackageManager, packageName: String): Set<String> {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(
+                packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        }
+        return info.signingInfo?.apkContentsSigners
+            ?.map { sha256Hex(it.toByteArray()) }
+            ?.toSet()
+            .orEmpty()
     }
 
-    private fun openDownloadedApk(context: Context, dm: DownloadManager, downloadId: Long) {
-        val apkUri = dm.getUriForDownloadedFile(downloadId) ?: return
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, MIME_APK)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        runCatching { context.startActivity(installIntent) }
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun isTrustedGitHubUrl(raw: String): Boolean {
+        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        return scheme == "https" && isTrustedHost(host)
+    }
+
+    private fun isTrustedHost(host: String): Boolean =
+        host == "github.com" ||
+            host.endsWith(".github.com") ||
+            host == "objects.githubusercontent.com" ||
+            host == "release-assets.githubusercontent.com" ||
+            host.endsWith(".githubusercontent.com")
+
+    private fun abrirNoNavegador(context: Context, url: String) {
+        if (!isTrustedGitHubUrl(url)) return
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
     }
 
     @Serializable

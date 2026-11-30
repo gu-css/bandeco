@@ -16,8 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CreditCard
-import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,10 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import br.unicamp.bandeco.domain.model.CategoriaRefeicao
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
+import br.unicamp.bandeco.ui.theme.BandecoIcons
 
 @Composable
 fun ExpressiveOnboardingScreen(
@@ -222,7 +223,7 @@ private fun PassoDoisConteudo(
     Spacer(modifier = Modifier.height(24.dp))
 
     OptionalSetupCard(
-        icon = Icons.Rounded.Widgets,
+        icon = BandecoIcons.widgetsRounded,
         title = if (widgetFixado) "✓ Widget fixado na tela inicial" else "Fixar widget na tela inicial",
         subtitle = if (widgetFixado) {
             "O cardápio já está disponível na sua tela inicial."
@@ -236,7 +237,7 @@ private fun PassoDoisConteudo(
     Spacer(modifier = Modifier.height(12.dp))
 
     OptionalSetupCard(
-        icon = Icons.Rounded.CreditCard,
+        icon = BandecoIcons.creditCardRounded,
         title = if (cartaoConectado) "✓ Cartão RA conectado" else "Conectar cartão RA",
         subtitle = if (cartaoConectado) {
             "Saldo sincronizado com criptografia local."
@@ -276,7 +277,9 @@ private fun UnifiedSelectableCard(
         shape = RoundedCornerShape(20.dp),
         color = containerColor,
         border = border,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { this.selected = selected },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

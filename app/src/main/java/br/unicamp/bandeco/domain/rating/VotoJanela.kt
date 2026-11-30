@@ -1,6 +1,7 @@
 package br.unicamp.bandeco.domain.rating
 
 import br.unicamp.bandeco.core.util.FORMATO_HORA
+import br.unicamp.bandeco.core.util.ZONA_UNICAMP
 import br.unicamp.bandeco.domain.model.DiaCardapio
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
 import br.unicamp.bandeco.domain.model.Restaurante
@@ -39,7 +40,7 @@ object VotoJanela {
         horariosPorRestaurante: Map<Restaurante, Map<PeriodoRefeicao, String>>,
         periodo: PeriodoRefeicao,
     ): JanelaVoto? {
-        if (dia != null && dia.refeicoes.none { it.tipo.periodo == periodo }) return null
+        if (dia != null && dia.refeicoes.none { it.tipo.periodo == periodo && it.pratoPrincipal.isNotBlank() }) return null
         val faixas = horariosDoPeriodo(dia, horariosPorRestaurante, periodo)
             .map { it.second }
             .ifEmpty { listOf(fallback(periodo)) }
@@ -79,7 +80,7 @@ object VotoJanela {
         "$data|${periodo.name}"
 
     /** Instante (ms) do fechamento da janela de votação no dia. */
-    fun fechaEmMs(data: LocalDate, janela: JanelaVoto, zoneId: ZoneId = ZoneId.systemDefault()): Long =
+    fun fechaEmMs(data: LocalDate, janela: JanelaVoto, zoneId: ZoneId = ZONA_UNICAMP): Long =
         data.atTime(janela.fim).atZone(zoneId).toInstant().toEpochMilli()
 
     private fun parseFaixa(faixa: String): Pair<LocalTime, LocalTime>? {

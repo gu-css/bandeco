@@ -85,6 +85,34 @@ function normalizeRequiredString(value: unknown, maxLen = 128): string | null {
   return trimmed;
 }
 
+const MEAL_ID_REGEX = /^\d{4}-\d{2}-\d{2}\|(ALMOCO|JANTAR)$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function normalizeMealId(value: unknown): string | null {
+  const s = normalizeRequiredString(value, 32);
+  return s && MEAL_ID_REGEX.test(s) ? s : null;
+}
+
+function normalizeInstallId(value: unknown): string | null {
+  const s = normalizeRequiredString(value, 64);
+  return s && UUID_REGEX.test(s) ? s.toLowerCase() : null;
+}
+
+const BRT_OFFSET_MS = 3 * 60 * 60 * 1000;
+const STALE_CAMERA_MS = 15 * 60 * 1000;
+
+export function isFreshCameraUpdate(lastUpdate: unknown, now: Date = new Date()): boolean {
+  if (typeof lastUpdate !== "string") return false;
+  const m = lastUpdate.trim().match(/^(\d{4})[:-](\d{2})[:-](\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/);
+  if (!m) return false;
+  const [, y, mo, d, h, mi, s] = m;
+  // Interpreta last_update em BRT (UTC-03) e compara com o instante atual.
+  const updatedUtcMs =
+    Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s)) + BRT_OFFSET_MS;
+  const ageMs = now.getTime() - updatedUtcMs;
+  return Number.isFinite(ageMs) && ageMs <= STALE_CAMERA_MS && ageMs >= -5 * 60 * 1000;
+}
+
 function buildMediaPayload(
   mealId: string,
   resumo: ResumoRow | undefined | null,
@@ -144,7 +172,8 @@ export function getBrtParts(date: Date = new Date()): {
   };
 }
 
-function isMealWindowSlot(slot: string): boolean {
+function isMealWindowSlot(slot: string, diaSemana?: number): boolean {
+  if (diaSemana === 7 && slot >= "17:30") return false;
   return (slot >= "10:30" && slot <= "14:15") || (slot >= "17:30" && slot <= "19:45");
 }
 
@@ -186,11 +215,12 @@ export function computeCurvaSummary(slots: SlotFilaResponse[]): {
 }
 
 async function handleGetMedia(url: URL, env: Env): Promise<Response> {
-  const mealId = normalizeRequiredString(url.searchParams.get("mealId"));
+  const mealId = normalizeMealId(url.searchParams.get("mealId"));
   if (!mealId) {
-    return errorResponse("Parâmetro mealId é obrigatório", 400);
+    return errorResponse("Parâmetro mealId inválido (esperado YYYY-MM-DD|ALMOCO ou JANTAR)", 400);
   }
-  const installId = normalizeRequiredString(url.searchParams.get("installId"));
+  const rawInstallId = url.searchParams.get("installId");
+  const installId = rawInstallId == null ? null : normalizeInstallId(rawInstallId);
 
   if (installId) {
     const results = await env.DB.batch<ResumoRow | VotoRow>([
@@ -227,10 +257,10 @@ async function handlePutVoto(request: Request, env: Env): Promise<Response> {
   }
 
   const body = payload as Record<string, unknown>;
-  const mealId = normalizeRequiredString(body.mealId);
-  const installId = normalizeRequiredString(body.installId);
+  const mealId = normalizeMealId(body.mealId);
+  const installId = normalizeInstallId(body.installId);
   if (!mealId || !installId || typeof body.gostou !== "boolean") {
-    return errorResponse("Campos obrigatórios: mealId, installId e gostou (boolean)", 400);
+    return errorResponse("Campos obrigatórios inválidos: mealId, installId (UUID) e gostou (boolean)", 400);
   }
 
   const newGostou = body.gostou ? 1 : 0;
@@ -271,10 +301,10 @@ async function handlePutVoto(request: Request, env: Env): Promise<Response> {
 }
 
 async function handleDeleteVoto(url: URL, env: Env): Promise<Response> {
-  const mealId = normalizeRequiredString(url.searchParams.get("mealId"));
-  const installId = normalizeRequiredString(url.searchParams.get("installId"));
+  const mealId = normalizeMealId(url.searchParams.get("mealId"));
+  const installId = normalizeInstallId(url.searchParams.get("installId"));
   if (!mealId || !installId) {
-    return errorResponse("Parâmetros mealId e installId são obrigatórios", 400);
+    return errorResponse("Parâmetros mealId e installId (UUID) são obrigatórios", 400);
   }
 
   const results = await env.DB.batch<ResumoRow>([
@@ -369,13 +399,18 @@ export async function collectCameraReadings(
   now: Date = new Date(),
 ): Promise<void> {
   const brt = getBrtParts(now);
-  if (!isMealWindowSlot(brt.slot15min)) {
+  if (!isMealWindowSlot(brt.slot15min, brt.diaSemana)) {
     return;
   }
 
+  const restaurantesAbertos = new Set<RestauranteSigla>(
+    brt.diaSemana === 6 || brt.diaSemana === 7 ? ["RS"] : ["RU", "RA", "RS"],
+  );
+
   const cacheBust = now.getTime();
+  const endpoints = CAMERA_ENDPOINTS.filter((cam) => restaurantesAbertos.has(cam.restaurante));
   const responses = await Promise.allSettled(
-    CAMERA_ENDPOINTS.map(async (cam) => {
+    endpoints.map(async (cam) => {
       const res = await fetchFn(`${CAMERA_BASE_URL}/${cam.id}.json?data=${cacheBust}`, {
         headers: { Accept: "application/json" },
       });
@@ -383,7 +418,10 @@ export async function collectCameraReadings(
         throw new Error(`HTTP ${res.status} for ${cam.id}`);
       }
       const data = (await res.json()) as CameraPayload;
-      // Discard image_jpg_b64 immediately; persist only crowd count.
+      // Discard image_jpg_b64 immediately; ignore stale (> 15 min) or malformed readings.
+      if (!isFreshCameraUpdate(data.last_update, now)) {
+        throw new Error(`Stale or invalid last_update for ${cam.id}`);
+      }
       const count = Number.parseInt(String(data.number_of_people ?? ""), 10);
       if (!Number.isFinite(count) || count < 0) {
         throw new Error(`Invalid number_of_people for ${cam.id}`);

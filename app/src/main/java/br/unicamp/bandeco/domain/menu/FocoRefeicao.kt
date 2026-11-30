@@ -1,6 +1,7 @@
 package br.unicamp.bandeco.domain.menu
 
 import br.unicamp.bandeco.core.util.FORMATO_HORA
+import br.unicamp.bandeco.core.util.ZONA_UNICAMP
 import br.unicamp.bandeco.domain.model.DiaCardapio
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
 import br.unicamp.bandeco.domain.model.Refeicao
@@ -42,8 +43,8 @@ private val HORARIOS_PADRAO: Map<Restaurante, Map<PeriodoRefeicao, String>> = ma
 fun focarRefeicao(
     dias: List<DiaCardapio>,
     horariosPorRestaurante: Map<Restaurante, Map<PeriodoRefeicao, String>>,
-    dataAtual: LocalDate = LocalDate.now(),
-    horaAtual: LocalTime = LocalTime.now(),
+    dataAtual: LocalDate = LocalDate.now(ZONA_UNICAMP),
+    horaAtual: LocalTime = LocalTime.now(ZONA_UNICAMP),
 ): FocoRefeicao? {
     if (dias.isEmpty()) return null
     val horariosEfetivos = horariosPorRestaurante.ifEmpty { HORARIOS_PADRAO }

@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
@@ -37,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import br.unicamp.bandeco.domain.model.MediaVoto
+import br.unicamp.bandeco.ui.theme.BandecoIcons
 
 @Composable
 fun FloatingVoteToolbar(
@@ -81,6 +81,7 @@ fun FloatingVoteToolbar(
                                 text = "Avaliar:",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
                                 modifier = Modifier.padding(start = 6.dp),
                             )
                             SymmetricVoteButton(
@@ -91,7 +92,7 @@ fun FloatingVoteToolbar(
                             )
                             SymmetricVoteButton(
                                 label = "Ruim",
-                                icon = Icons.Outlined.ThumbDown,
+                                icon = BandecoIcons.thumbDownOutlined,
                                 onClick = { onVote(false) },
                                 modifier = Modifier.weight(1f),
                             )
@@ -184,7 +185,7 @@ private fun SymmetricVoteButton(
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
     ) {
         Icon(
             imageVector = icon,

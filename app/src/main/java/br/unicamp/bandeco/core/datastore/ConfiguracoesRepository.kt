@@ -87,7 +87,6 @@ class ConfiguracoesRepository internal constructor(
         val MENOR_REFEICOES_NOTIFICADA = intPreferencesKey("saldo_menor_refeicoes_notificada")
 
         val INSTALL_ID = stringPreferencesKey("install_id")
-        val UPDATE_CHECADO_EM = longPreferencesKey("update_checado_em")
         val REMOTE_BANNER = stringPreferencesKey("remote_banner")
         val REMOTE_MIN_VERSION = stringPreferencesKey("remote_min_version")
     }
@@ -230,8 +229,6 @@ class ConfiguracoesRepository internal constructor(
         return total
     }
 
-    suspend fun limparFalhasAuth() = dataStore.edit { it[Keys.FALHAS_AUTH] = 0 }
-
     suspend fun registrarFalhaServidor(): Int {
         var total = 0
         dataStore.edit {
@@ -254,11 +251,6 @@ class ConfiguracoesRepository internal constructor(
     suspend fun meuVoto(mealId: String): Boolean? =
         parseMeuVoto(dataStore.data.first()[stringPreferencesKey("meuVoto_$mealId")])
 
-    fun meuVotoFlow(mealId: String): Flow<Boolean?> =
-        dataStore.data.map { prefs ->
-            parseMeuVoto(prefs[stringPreferencesKey("meuVoto_$mealId")])
-        }
-
     suspend fun definirMeuVoto(mealId: String, gostou: Boolean?) = dataStore.edit { prefs ->
         val chave = stringPreferencesKey("meuVoto_$mealId")
         when (gostou) {
@@ -275,14 +267,6 @@ class ConfiguracoesRepository internal constructor(
         val meuVoto = parseMeuVoto(prefs[stringPreferencesKey("meuVoto_$mealId")])
         return MediaVoto(mealId = mealId, pctGostou = pct, votos = votos, meuVoto = meuVoto)
     }
-
-    fun mediaCacheFlow(mealId: String): Flow<MediaVoto?> =
-        dataStore.data.map { prefs ->
-            val votos = prefs[intPreferencesKey("votos_$mealId")] ?: return@map null
-            val pct = prefs[intPreferencesKey("pct_$mealId")] ?: 0
-            val meuVoto = parseMeuVoto(prefs[stringPreferencesKey("meuVoto_$mealId")])
-            MediaVoto(mealId = mealId, pctGostou = pct, votos = votos, meuVoto = meuVoto)
-        }
 
     suspend fun salvarMediaCache(media: MediaVoto) = dataStore.edit { prefs ->
         prefs[intPreferencesKey("pct_${media.mealId}")] = media.pctGostou
@@ -341,14 +325,7 @@ class ConfiguracoesRepository internal constructor(
         }
     }
 
-    // ---- Metadados de atualização e config remota ----
-
-    suspend fun ultimaChecagemUpdateMs(): Long =
-        dataStore.data.first()[Keys.UPDATE_CHECADO_EM] ?: 0L
-
-    suspend fun registrarChecagemUpdate(instanteMs: Long) = dataStore.edit {
-        it[Keys.UPDATE_CHECADO_EM] = instanteMs
-    }
+    // ---- Config remota ----
 
     suspend fun salvarRemoteConfig(bannerAviso: String?, minSupportedVersion: String?, precos: Map<String, Double>) {
         dataStore.edit { prefs ->
@@ -357,7 +334,7 @@ class ConfiguracoesRepository internal constructor(
             if (minSupportedVersion.isNullOrBlank()) prefs.remove(Keys.REMOTE_MIN_VERSION)
             else prefs[Keys.REMOTE_MIN_VERSION] = minSupportedVersion
             precos.forEach { (categoria, valor) ->
-                prefs[floatPreferencesKey("preco_remoto_$categoria")] = valor.toFloat()
+                prefs[longPreferencesKey("preco_remoto_centavos_$categoria")] = (valor * 100.0).roundToLong()
             }
         }
     }
@@ -365,8 +342,11 @@ class ConfiguracoesRepository internal constructor(
     suspend fun bannerAvisoRemoto(): String? =
         dataStore.data.first()[Keys.REMOTE_BANNER]
 
-    suspend fun precoRemoto(categoria: CategoriaRefeicao): Double? =
-        dataStore.data.first()[floatPreferencesKey("preco_remoto_${categoria.name}")]?.toDouble()
+    suspend fun precoRemoto(categoria: CategoriaRefeicao): Double? {
+        val prefs = dataStore.data.first()
+        prefs[longPreferencesKey("preco_remoto_centavos_${categoria.name}")]?.let { return it / 100.0 }
+        return prefs[floatPreferencesKey("preco_remoto_${categoria.name}")]?.toDouble()
+    }
 
     private fun parseMeuVoto(valor: String?): Boolean? = when (valor) {
         "UP" -> true

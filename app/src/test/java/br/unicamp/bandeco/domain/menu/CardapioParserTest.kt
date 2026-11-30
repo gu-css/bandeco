@@ -3,6 +3,7 @@ package br.unicamp.bandeco.domain.menu
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
 import br.unicamp.bandeco.domain.model.Restaurante
 import br.unicamp.bandeco.domain.model.TipoRefeicao
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -42,6 +43,18 @@ class CardapioParserTest {
         assertNull(CardapioParser.normalizarHora("8h60"))
         assertNull(CardapioParser.normalizarHora("24h"))
         assertNull(CardapioParser.normalizarHora(""))
+    }
+
+    @Test
+    fun `normalizarHora gera digitos ASCII mesmo sob locale arabe`() {
+        val anterior = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar"))
+            assertEquals("07:00", CardapioParser.normalizarHora("7h"))
+            assertEquals("08:30", CardapioParser.normalizarHora("8h30"))
+        } finally {
+            Locale.setDefault(anterior)
+        }
     }
 
     @Test

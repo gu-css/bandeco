@@ -1,5 +1,6 @@
 package br.unicamp.bandeco.data.remote.dto
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -34,8 +35,14 @@ data class CurvaFilaResponseDto(
 )
 
 @Serializable
+data class PrecoCategoriaDto(
+    val refeicao: Double = 0.0,
+    val cafe: Double = 0.0,
+)
+
+@Serializable
 data class RemoteConfigDto(
     val bannerAviso: String? = null,
     val minSupportedVersion: String? = null,
-    val precosRefeicao: Map<String, Double> = emptyMap(),
+    @SerialName("precos") val precos: Map<String, PrecoCategoriaDto> = emptyMap(),
 )

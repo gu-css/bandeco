@@ -11,6 +11,7 @@ import br.unicamp.bandeco.domain.model.CurvaFila
 import br.unicamp.bandeco.domain.model.DiaCardapio
 import br.unicamp.bandeco.domain.model.MediaVoto
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
+import br.unicamp.bandeco.domain.model.ReleaseUpdate
 import br.unicamp.bandeco.domain.model.Restaurante
 import br.unicamp.bandeco.domain.saldo.SaldoAvisoPolicy
 import br.unicamp.bandeco.ui.theme.LocalBandecoDarkTheme
@@ -190,6 +191,8 @@ data class HomeUiState(
     val mostrarAlergias: Boolean = true,
     val mostrarFilas: Boolean = true,
     val mostrarAvaliacao: Boolean = true,
+    val bannerAviso: String? = null,
+    val atualizacaoDisponivel: ReleaseUpdate? = null,
     val horariosPeriodo: List<Pair<Restaurante, String>> = emptyList(),
     val jantarNaoServido: Boolean = false,
     val jantarNaoDivulgado: Boolean = false,

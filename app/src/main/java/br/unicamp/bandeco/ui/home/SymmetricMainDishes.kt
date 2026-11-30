@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Eco
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import br.unicamp.bandeco.core.util.RefeicaoTexto
 import br.unicamp.bandeco.domain.model.ConteudoExibicao
 import br.unicamp.bandeco.domain.model.Refeicao
+import br.unicamp.bandeco.ui.theme.BandecoIcons
 import br.unicamp.bandeco.ui.theme.ConnectedShapes
 
 @Composable
@@ -56,7 +54,7 @@ fun SymmetricMainDishes(
             fundidos -> {
                 MainDishContainer(
                     badge = "TRADICIONAL & VEGANO",
-                    leadingIcons = listOf(Icons.Filled.Restaurant, Icons.Filled.Eco),
+                    leadingIcons = listOf(BandecoIcons.restaurantFilled, BandecoIcons.ecoFilled),
                     variantes = formatarVariantesPrato(tradTexto),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -66,7 +64,7 @@ fun SymmetricMainDishes(
             showTrad && showVeg -> {
                 MainDishContainer(
                     badge = "TRADICIONAL",
-                    leadingIcons = listOf(Icons.Filled.Restaurant),
+                    leadingIcons = listOf(BandecoIcons.restaurantFilled),
                     variantes = formatarVariantesPrato(tradTexto),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -74,7 +72,7 @@ fun SymmetricMainDishes(
                 )
                 MainDishContainer(
                     badge = "VEGANO",
-                    leadingIcons = listOf(Icons.Filled.Eco),
+                    leadingIcons = listOf(BandecoIcons.ecoFilled),
                     variantes = formatarVariantesPrato(vegTexto),
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -84,7 +82,7 @@ fun SymmetricMainDishes(
             showTrad -> {
                 MainDishContainer(
                     badge = "TRADICIONAL",
-                    leadingIcons = listOf(Icons.Filled.Restaurant),
+                    leadingIcons = listOf(BandecoIcons.restaurantFilled),
                     variantes = formatarVariantesPrato(tradTexto),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -94,7 +92,7 @@ fun SymmetricMainDishes(
             else -> {
                 MainDishContainer(
                     badge = "VEGANO",
-                    leadingIcons = listOf(Icons.Filled.Eco),
+                    leadingIcons = listOf(BandecoIcons.ecoFilled),
                     variantes = formatarVariantesPrato(vegTexto),
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer,

@@ -35,7 +35,53 @@ class SerializationAndMenuRepositoryTest {
         assertEquals("Username/senha inválidos ou senha expirada", saldo.erro)
 
         val config = json.decodeFromString(RemoteConfigDto.serializer(), "{}")
-        assertTrue(config.precosRefeicao.isEmpty())
+        assertTrue(config.precos.isEmpty())
+
+        val configReal = json.decodeFromString(
+            RemoteConfigDto.serializer(),
+            """{"bannerAviso":"Aviso teste","precos":{"ESTUDANTE":{"refeicao":3.0,"cafe":2.0},"POS":{"refeicao":4.9,"cafe":2.0},"FUNCIONARIO":{"refeicao":10.5,"cafe":3.0},"BOLSISTA":{"refeicao":0.0,"cafe":0.0}}}""",
+        )
+        assertEquals("Aviso teste", configReal.bannerAviso)
+        assertEquals(4.9, configReal.precos["POS"]?.refeicao ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `MenuRepository rejeita datas invalidas e preserva cache valido`() = runTest {
+        val dao = FakeCardapioDao(
+            refeicoes = mutableListOf(
+                RefeicaoEntity(
+                    data = "2026-10-13",
+                    tipo = "ALMOCO",
+                    pratoPrincipal = "STROGONOFF DE FRANGO",
+                    acompanhamento = "ARROZ",
+                    guarnicao = "BATATA PALHA",
+                    salada = "ALFACE",
+                    sobremesa = "MAÇÃ",
+                    bebida = "SUCO",
+                    obs = "As refeições serão servidas no RU, RA e RS.",
+                    atualizadoEm = 1000L,
+                ),
+            ),
+        )
+        val apiDatasInvalidas = object : CardapioApi {
+            override suspend fun cardapio(): CardapioResponseDto = CardapioResponseDto(
+                cardapio = listOf(
+                    RefeicaoDto(data = "data-invalida", tipo = "Almoço", pratoPrincipal = "ARROZ"),
+                ),
+            )
+
+            override suspend fun infoCardapio(): InfoCardapioResponseDto =
+                InfoCardapioResponseDto(informacao = null)
+        }
+
+        val repo = MenuRepository(api = apiDatasInvalidas, dao = dao)
+        val resultado = repo.carregar()
+
+        assertTrue(resultado is MenuResult.Ok)
+        val ok = resultado as MenuResult.Ok
+        assertTrue(ok.deCache)
+        assertEquals(1, ok.cardapio.dias.size)
+        assertEquals("STROGONOFF DE FRANGO", ok.cardapio.dias.first().refeicoes.first().pratoPrincipal)
     }
 
     @Test

@@ -4,6 +4,7 @@ import br.unicamp.bandeco.domain.model.PeriodoRefeicao
 import br.unicamp.bandeco.domain.model.Restaurante
 import br.unicamp.bandeco.domain.model.TipoRefeicao
 import java.text.Normalizer
+import java.util.Locale
 
 /**
  * Parsing do domínio do cardápio, sem dependências de Android.
@@ -64,7 +65,7 @@ object CardapioParser {
         val hora = m.groupValues[1].toIntOrNull() ?: return null
         val minuto = m.groupValues[2].ifBlank { "00" }
         if (hora !in 0..23 || minuto.toIntOrNull() !in 0..59) return null
-        return "%02d:%s".format(hora, minuto)
+        return "%02d:%s".format(Locale.ROOT, hora, minuto)
     }
 
     /**

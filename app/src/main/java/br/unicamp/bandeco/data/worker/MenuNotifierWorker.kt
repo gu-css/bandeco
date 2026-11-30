@@ -8,14 +8,15 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import br.unicamp.bandeco.core.util.ZONA_UNICAMP
 import br.unicamp.bandeco.domain.model.PeriodoRefeicao
 import java.time.Duration
-import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 fun interface MenuNotifierHandler {
-    suspend fun execute(context: Context, periodo: PeriodoRefeicao): ListenableWorker.Result
+    suspend fun execute(context: Context, periodo: PeriodoRefeicao, attempt: Int): ListenableWorker.Result
 }
 
 /**
@@ -32,14 +33,23 @@ class MenuNotifierWorker(
         val periodo = PeriodoRefeicao.entries.firstOrNull { it.name == periodoNome }
             ?: PeriodoRefeicao.ALMOCO
 
-        val resultado = handler?.execute(applicationContext, periodo) ?: Result.success()
+        val atualHandler = handler
+        if (atualHandler != null) {
+            return atualHandler.execute(applicationContext, periodo, runAttemptCount)
+        }
 
         val hora = inputData.getInt(KEY_HORA, -1)
         val minuto = inputData.getInt(KEY_MINUTO, -1)
         if (hora in 0..23 && minuto in 0..59) {
-            agendarDiario(applicationContext, periodo, LocalTime.of(hora, minuto), proximoDia = true)
+            agendarDiario(
+                context = applicationContext,
+                periodo = periodo,
+                horario = LocalTime.of(hora, minuto),
+                proximoDia = true,
+                policy = ExistingWorkPolicy.APPEND_OR_REPLACE,
+            )
         }
-        return resultado
+        return Result.success()
     }
 
     companion object {
@@ -55,9 +65,10 @@ class MenuNotifierWorker(
             periodo: PeriodoRefeicao,
             horario: LocalTime,
             proximoDia: Boolean = false,
+            policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE,
         ) {
-            val agora = LocalDateTime.now()
-            var alvo = agora.toLocalDate().atTime(horario)
+            val agora = ZonedDateTime.now(ZONA_UNICAMP)
+            var alvo = agora.toLocalDate().atTime(horario).atZone(ZONA_UNICAMP)
             if (proximoDia || !alvo.isAfter(agora)) {
                 alvo = alvo.plusDays(1)
             }
@@ -76,7 +87,7 @@ class MenuNotifierWorker(
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 uniqueWorkName(periodo),
-                ExistingWorkPolicy.REPLACE,
+                policy,
                 request,
             )
         }

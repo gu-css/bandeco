@@ -25,14 +25,30 @@ sealed interface SaldoResult {
 }
 
 @Singleton
-class CardRepository @Inject constructor(
+class CardRepository internal constructor(
     private val api: SaldoApi,
-    private val credencialStore: CredencialStore,
     private val prefs: ConfiguracoesRepository,
+    private val temCredencialStore: () -> Boolean,
+    private val lerCredencialStore: () -> Pair<String, String>?,
+    private val salvarCredencialStore: (String, String) -> Unit,
+    private val limparCredencialStore: () -> Unit,
 ) {
+    @Inject
+    constructor(
+        api: SaldoApi,
+        credencialStore: CredencialStore,
+        prefs: ConfiguracoesRepository,
+    ) : this(
+        api = api,
+        prefs = prefs,
+        temCredencialStore = { credencialStore.temCredencial() },
+        lerCredencialStore = { credencialStore.ler() },
+        salvarCredencialStore = { ra, hash -> credencialStore.salvar(ra, hash) },
+        limparCredencialStore = { credencialStore.limpar() },
+    )
 
     suspend fun temCredencial(): Boolean = withContext(Dispatchers.IO) {
-        runCatching { credencialStore.temCredencial() }.getOrDefault(false)
+        runCatching { temCredencialStore() }.getOrDefault(false)
     }
 
     suspend fun saldoEmCache(): Pair<Cartao, Long>? = withContext(Dispatchers.IO) {
@@ -40,7 +56,7 @@ class CardRepository @Inject constructor(
     }
 
     suspend fun consultarSaldo(): SaldoResult {
-        val (ra, hash) = runCatching { withContext(Dispatchers.IO) { credencialStore.ler() } }.getOrNull()
+        val (ra, hash) = runCatching { withContext(Dispatchers.IO) { lerCredencialStore() } }.getOrNull()
             ?: return SaldoResult.SemCredencial
         return consultar(ra, hash)
     }
@@ -50,13 +66,22 @@ class CardRepository @Inject constructor(
         val hash = hashSenha(senha)
         val resultado = consultar(raFormatado, hash)
         if (resultado is SaldoResult.Sucesso) {
-            runCatching { withContext(Dispatchers.IO) { credencialStore.salvar(raFormatado, hash) } }
+            val salvo = runCatching {
+                withContext(Dispatchers.IO) { salvarCredencialStore(raFormatado, hash) }
+            }.isSuccess
+            if (!salvo) {
+                prefs.limparSaldo()
+                return SaldoResult.Erro(
+                    mensagem = "Não foi possível salvar suas credenciais com segurança neste aparelho.",
+                    deAutenticacao = false,
+                )
+            }
         }
         return resultado
     }
 
     suspend fun sair() {
-        runCatching { withContext(Dispatchers.IO) { credencialStore.limpar() } }
+        runCatching { withContext(Dispatchers.IO) { limparCredencialStore() } }
         prefs.limparSaldo()
     }
 

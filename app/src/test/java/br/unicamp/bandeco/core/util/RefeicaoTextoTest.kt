@@ -99,4 +99,27 @@ class RefeicaoTextoTest {
         )
         assertEquals(listOf("Prato principal: Tofu", "Sobremesa: Banana"), linhas)
     }
+
+    @Test
+    fun `resumoNotificacao respeita filtro de dieta e combinacao tradicional e vegano`() {
+        val trad = refeicao(prato = "FRANGO ASSADO")
+        val veg = refeicao(tipo = TipoRefeicao.ALMOCO_VEGANO, prato = "GRÃO-DE-BICO")
+
+        assertEquals(
+            "Grão-de-bico",
+            RefeicaoTexto.resumoNotificacao(trad, veg, ConteudoExibicao.VEGANO),
+        )
+        assertEquals(
+            "Frango assado",
+            RefeicaoTexto.resumoNotificacao(trad, veg, ConteudoExibicao.TRADICIONAL),
+        )
+        assertEquals(
+            "Frango assado · Vegano: Grão-de-bico",
+            RefeicaoTexto.resumoNotificacao(trad, veg, ConteudoExibicao.AMBOS),
+        )
+        assertEquals(
+            null,
+            RefeicaoTexto.resumoNotificacao(trad, null, ConteudoExibicao.VEGANO),
+        )
+    }
 }

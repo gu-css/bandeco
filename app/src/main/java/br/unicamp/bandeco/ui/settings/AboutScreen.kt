@@ -18,9 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -39,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import br.unicamp.bandeco.BuildConfig
 import br.unicamp.bandeco.core.update.GitHubReleaseUpdater
 import br.unicamp.bandeco.domain.model.ReleaseUpdate
+import br.unicamp.bandeco.ui.theme.BandecoIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,7 +98,7 @@ fun AboutScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
+                                imageVector = BandecoIcons.systemUpdateRounded,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(22.dp),
@@ -195,7 +194,7 @@ fun AboutScreen(
             OutlinedButton(
                 onClick = {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(buildBugReportUrl()))
-                    context.startActivity(intent)
+                    runCatching { context.startActivity(intent) }
                 },
                 shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
@@ -203,7 +202,7 @@ fun AboutScreen(
                     .height(50.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.BugReport,
+                    imageVector = BandecoIcons.bugReportRounded,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
